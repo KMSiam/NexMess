@@ -1,9 +1,17 @@
-// Supabase Edge Function — AI Market Assistant with Gemini 3.6 Flash Search Grounding (Latest Model)
+// Supabase Edge Function — AI Market Assistant with Gemini Search Grounding + OpenRouter Fallback
 // Deploy: supabase functions deploy market-assistant
-// Secrets required:
-//   GEMINI_API_KEY (Google AI Studio Gemini API key)
+// Secrets supported:
+//   GEMINI_API_KEY (primary Google AI Studio Gemini API key)
+//   GEMINI_FALLBACK_API_KEY / GEMINI_API_KEYS (optional backup Gemini keys)
+//   OPENROUTER_API_KEY (backup OpenRouter API key when Gemini limit/credits finish)
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import {
+  AiRoutingError,
+  buildAiRouteConfigFromEnv,
+  generateWithFallback,
+  type ChatMessageTurn,
+} from './aiRouter.ts'
 
 const ALLOWED_ORIGINS = new Set([
   'https://www.nexmess.shop',
@@ -82,9 +90,9 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const geminiKey = Deno.env.get('GEMINI_API_KEY')
-    if (!geminiKey) {
-      console.error('[market-assistant] Missing GEMINI_API_KEY secret')
+    const routeConfig = buildAiRouteConfigFromEnv((name) => Deno.env.get(name))
+    if (routeConfig.geminiKeys.length === 0 && routeConfig.openRouterKeys.length === 0) {
+      console.error('[market-assistant] Missing GEMINI_API_KEY and OPENROUTER_API_KEY secrets')
       return new Response(JSON.stringify({ error: 'AI service is temporarily unavailable.' }), {
         status: 503,
         headers: { ...CORS, 'Content-Type': 'application/json' },
@@ -169,6 +177,13 @@ Deno.serve(async (req) => {
 
     if (date_str !== undefined && (typeof date_str !== 'string' || !DATE_REGEX.test(date_str))) {
       return new Response(JSON.stringify({ error: 'Invalid date_str format (expected YYYY-MM-DD)' }), {
+        status: 400,
+        headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
+    if (action === 'chat' && (!message || typeof message !== 'string' || !message.trim())) {
+      return new Response(JSON.stringify({ error: 'Message is required for chat action' }), {
         status: 400,
         headers: { ...CORS, 'Content-Type': 'application/json' },
       })
@@ -369,17 +384,14 @@ ${expensesList}
 6. If monthly spending looks high, add a brief ⚠️ budget warning.
 `
 
-    // Construct Gemini API Payload
-    let contentsPayload: any[] = []
+    // Construct normalized conversation turns for multi-provider routing
+    const turns: ChatMessageTurn[] = []
 
     if (action === 'generate_daily_update') {
       // Prompt for daily update — short, structured bulletin
-      contentsPayload = [
-        {
-          role: 'user',
-          parts: [
-            {
-              text: `Daily bazaar briefing for ${location}. Keep it SHORT (under 200 words).
+      turns.push({
+        role: 'user',
+        text: `Daily bazaar briefing for ${location}. Keep it SHORT (under 200 words).
 
 Format exactly like this:
 🍳 **Today's Menu** — one line for lunch & dinner
@@ -388,123 +400,57 @@ Format exactly like this:
 💡 **Tip** — one money-saving tip for today.
 
 No intros, no filler. Straight to the data.`,
-            },
-          ],
-        },
-      ]
+      })
     } else {
       // Standard chat: validate/cap history and append current message
       const safeHistory = Array.isArray(history) ? history.slice(-20) : []
       safeHistory.forEach((h) => {
         if (h && typeof h.text === 'string' && h.text.trim()) {
-          contentsPayload.push({
-            role: h.is_ai ? 'model' : 'user',
-            parts: [{ text: h.text.slice(0, 2000) }],
+          turns.push({
+            role: h.is_ai ? 'assistant' : 'user',
+            text: h.text.slice(0, 2000),
           })
         }
       })
 
-      contentsPayload.push({
+      turns.push({
         role: 'user',
-        parts: [{ text: message || '' }],
+        text: message || '',
       })
     }
 
-    // Call Gemini API with Search Grounding (try paid/grounded first)
-    const geminiUrl =
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent'
+    const aiResult = await generateWithFallback({
+      config: routeConfig,
+      systemPrompt: messContextPrompt,
+      turns,
+    })
 
-    let responseText = ''
-    let isGrounded = true
-
-    try {
-      const response = await fetch(geminiUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': geminiKey,
-        },
-        body: JSON.stringify({
-          contents: contentsPayload,
-          systemInstruction: {
-            parts: [{ text: messContextPrompt }],
-          },
-          tools: [{ google_search: {} }],
-        }),
-      })
-
-      if (!response.ok) {
-        const errText = await response.text()
-        console.warn(
-          'Search Grounding API call returned non-200. Status:',
-          response.status,
-          errText
-        )
-        // Check if it's billing or credit exhaustion or search tool block
-        if (
-          response.status === 429 ||
-          response.status === 403 ||
-          errText.includes('RESOURCE_EXHAUSTED') ||
-          errText.includes('billing') ||
-          errText.includes('prepayment') ||
-          errText.includes('credits')
-        ) {
-          console.warn(
-            'Search Grounding failed or billing depleted. Retrying without search grounding...'
-          )
-          isGrounded = false
-        } else {
-          throw new Error(`Gemini API returned status ${response.status}: ${errText}`)
-        }
-      } else {
-        const resultJson = await response.json()
-        const candidate = resultJson.candidates?.[0]
-        responseText = candidate?.content?.parts?.[0]?.text || ''
-      }
-    } catch (e) {
-      console.error('Initial grounded call failed:', e)
-      isGrounded = false
+    if (aiResult.rerouted) {
+      console.warn(
+        '[market-assistant] AI request rerouted:',
+        JSON.stringify({
+          provider: aiResult.provider,
+          model: aiResult.model,
+          grounded: aiResult.grounded,
+          attempts: aiResult.attempts,
+        })
+      )
     }
 
-    // Fallback: If grounded search failed (due to 429/credits/no-billing), retry without the search tool
-    if (!isGrounded || !responseText) {
-      console.warn('Executing fallback Gemini call without search grounding...')
-      const fallbackResponse = await fetch(geminiUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': geminiKey,
-        },
-        body: JSON.stringify({
-          contents: contentsPayload,
-          systemInstruction: {
-            parts: [
-              {
-                text:
-                  messContextPrompt +
-                  '\n\nADDITIONAL INFO:\nLive Google Search is currently disabled or key credits are depleted. Fall back to your general knowledge or estimate typical local prices for this region. Add a short warning notice at the very end of your response stating that live search is disabled and billing setup is required.',
-              },
-            ],
-          },
-        }),
-      })
+    let responseText = aiResult.text
 
-      if (!fallbackResponse.ok) {
-        const errText = await fallbackResponse.text()
-        console.error('Gemini Fallback API Error details:', errText)
-        throw new Error(`Gemini API returned status ${fallbackResponse.status}: ${errText}`)
-      }
-
-      const resultJson = await fallbackResponse.json()
-      const candidate = resultJson.candidates?.[0]
-      responseText =
-        candidate?.content?.parts?.[0]?.text ||
-        'I was unable to retrieve price reports right now. Please check your Gemini API Studio billing/prepayment credits.'
-
-      // Append a clear footer warning to the response if not already present
-      if (!responseText.includes('Live search is disabled')) {
+    if (aiResult.provider === 'gemini' && !aiResult.grounded) {
+      if (
+        !responseText.includes('Live Google Search is') &&
+        !responseText.includes('Live search is disabled')
+      ) {
         responseText +=
-          '\n\n*(Notice: Live Google Search is disabled due to depleted API prepayment credits. Showing estimates based on general market trends.)*'
+          '\n\n*(Notice: Live Google Search is temporarily unavailable or quota is depleted. Showing estimates based on general market trends.)*'
+      }
+    } else if (aiResult.provider === 'openrouter') {
+      if (!responseText.includes('OpenRouter backup AI')) {
+        responseText +=
+          '\n\n*(Notice: Primary Gemini limit reached — automatically routed via OpenRouter backup AI. Showing estimates based on general market trends.)*'
       }
     }
 
@@ -525,11 +471,32 @@ No intros, no filler. Straight to the data.`,
       }
     }
 
-    return new Response(JSON.stringify({ text: responseText }), {
-      status: 200,
-      headers: { ...CORS, 'Content-Type': 'application/json' },
-    })
-  } catch (err: any) {
+    return new Response(
+      JSON.stringify({
+        text: responseText,
+        provider: aiResult.provider,
+        model: aiResult.model,
+        grounded: aiResult.grounded,
+      }),
+      {
+        status: 200,
+        headers: { ...CORS, 'Content-Type': 'application/json' },
+      }
+    )
+  } catch (err: unknown) {
+    if (err instanceof AiRoutingError) {
+      console.error('[market-assistant] All AI providers failed:', JSON.stringify(err.attempts))
+      return new Response(
+        JSON.stringify({
+          error: 'AI service is temporarily busy or out of quota. Please try again shortly.',
+        }),
+        {
+          status: 503,
+          headers: { ...CORS, 'Content-Type': 'application/json' },
+        }
+      )
+    }
+
     console.error('[market-assistant] Internal Error:', err)
     return new Response(
       JSON.stringify({ error: 'Failed to process market assistant request. Please try again later.' }),

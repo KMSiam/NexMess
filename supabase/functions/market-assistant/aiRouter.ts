@@ -1,0 +1,509 @@
+export interface ChatMessageTurn {
+  role: 'user' | 'assistant'
+  text: string
+}
+
+export interface AiRouteConfig {
+  geminiKeys: string[]
+  geminiModels: string[]
+  openRouterKeys: string[]
+  openRouterModels: string[]
+  siteUrl?: string
+  siteName?: string
+  timeoutMs?: number
+}
+
+export interface AiAttemptSummary {
+  provider: 'gemini' | 'openrouter'
+  model: string
+  grounded: boolean
+  ok: boolean
+  status?: number
+  reason?: string
+}
+
+export interface AiRouteResult {
+  text: string
+  provider: 'gemini' | 'openrouter'
+  model: string
+  grounded: boolean
+  rerouted: boolean
+  attempts: AiAttemptSummary[]
+}
+
+export class AiRoutingError extends Error {
+  attempts: AiAttemptSummary[]
+
+  constructor(message: string, attempts: AiAttemptSummary[]) {
+    super(message)
+    this.name = 'AiRoutingError'
+    this.attempts = attempts
+  }
+}
+
+export const DEFAULT_GEMINI_MODELS = [
+  'gemini-3.6-flash',
+  'gemini-3-flash-preview',
+  'gemini-3.5-flash-lite',
+  'gemini-2.5-flash',
+] as const
+
+export const DEFAULT_OPENROUTER_MODELS = ['openrouter/free', 'openrouter/auto'] as const
+
+const DEFAULT_TIMEOUT_MS = 20_000
+
+const GEMINI_UNGROUNDED_SYSTEM_SUFFIX =
+  '\n\nADDITIONAL INFO:\nLive Google Search is currently unavailable or key quota/credits are depleted. Fall back to your general knowledge and estimate typical local prices for this region.'
+
+const OPENROUTER_SYSTEM_SUFFIX =
+  '\n\nADDITIONAL INFO:\nLive Google Search is unavailable because the primary Gemini service was rerouted to backup AI. Fall back to your general knowledge and estimate typical local prices for this region accurately.'
+
+/**
+ * Parses comma/newline/semicolon-separated values and deduplicates while preserving order.
+ */
+export function parseEnvList(...rawValues: Array<string | undefined>): string[] {
+  const seen = new Set<string>()
+  const result: string[] = []
+
+  for (const raw of rawValues) {
+    if (!raw) continue
+    for (const part of raw.split(/[\n,;]+/)) {
+      const trimmed = part.trim()
+      if (trimmed && !seen.has(trimmed)) {
+        seen.add(trimmed)
+        result.push(trimmed)
+      }
+    }
+  }
+
+  return result
+}
+
+/**
+ * Builds an AiRouteConfig from an environment getter without retaining secrets in logs.
+ */
+export function buildAiRouteConfigFromEnv(
+  getEnv: (key: string) => string | undefined
+): AiRouteConfig {
+  const geminiKeys = parseEnvList(
+    getEnv('GEMINI_API_KEY'),
+    getEnv('GEMINI_FALLBACK_API_KEY'),
+    getEnv('GEMINI_API_KEYS')
+  )
+
+  const configuredGeminiModels = parseEnvList(getEnv('GEMINI_MODEL'), getEnv('GEMINI_MODELS'))
+  const geminiModels =
+    configuredGeminiModels.length > 0
+      ? parseEnvList(...configuredGeminiModels, ...DEFAULT_GEMINI_MODELS)
+      : [...DEFAULT_GEMINI_MODELS]
+
+  const openRouterKeys = parseEnvList(
+    getEnv('OPENROUTER_API_KEY'),
+    getEnv('OPENROUTER_FALLBACK_API_KEY'),
+    getEnv('OPENROUTER_API_KEYS')
+  )
+
+  const configuredOrModels = parseEnvList(
+    getEnv('OPENROUTER_MODEL'),
+    getEnv('OPENROUTER_MODELS')
+  )
+  const allowPaidFallback = getEnv('OPENROUTER_ALLOW_PAID_FALLBACK') !== 'false'
+  const baseOrDefaults = allowPaidFallback ? [...DEFAULT_OPENROUTER_MODELS] : ['openrouter/free']
+  const openRouterModels =
+    configuredOrModels.length > 0
+      ? parseEnvList(...configuredOrModels, ...baseOrDefaults)
+      : baseOrDefaults
+
+  return {
+    geminiKeys,
+    geminiModels,
+    openRouterKeys,
+    openRouterModels,
+    siteUrl: getEnv('ALLOWED_ORIGIN') || 'https://www.nexmess.shop',
+    siteName: 'NexMessAI',
+  }
+}
+
+interface HttpFailureKind {
+  isModelUnsupported: boolean
+  isKeyInvalid: boolean
+  isQuotaOrBilling: boolean
+  isRetryable: boolean
+  reason: string
+}
+
+function classifyHttpFailure(status: number, bodyText: string): HttpFailureKind {
+  const lower = bodyText.toLowerCase()
+  const isModelUnsupported =
+    status === 404 ||
+    (status === 400 &&
+      /(model.*(not found|not supported|deprecated|invalid|unknown)|unsupported model|is not found for api version|no endpoints found|not a valid model)/i.test(
+        bodyText
+      ))
+
+  const isKeyInvalid =
+    status === 401 ||
+    /(api[_ ]?key[_ ]?invalid|invalid api key|incorrect api key|unauthorized|user not found)/i.test(
+      lower
+    )
+
+  const isQuotaOrBilling =
+    status === 402 ||
+    status === 429 ||
+    (status === 403 && !isKeyInvalid) ||
+    /(resource_exhausted|quota|rate.?limit|billing|prepayment|credits|insufficient|exceeded)/i.test(
+      lower
+    )
+
+  const isTransient = status === 408 || status >= 500
+  const isRetryable = isModelUnsupported || isQuotaOrBilling || isKeyInvalid || isTransient
+
+  let reason = `http_${status}`
+  if (isModelUnsupported) reason = `model_unsupported_${status}`
+  else if (isKeyInvalid) reason = `key_invalid_${status}`
+  else if (isQuotaOrBilling) reason = `quota_or_billing_${status}`
+  else if (isTransient) reason = `upstream_error_${status}`
+
+  return { isModelUnsupported, isKeyInvalid, isQuotaOrBilling, isRetryable, reason }
+}
+
+function extractGeminiText(payload: unknown): string {
+  const candidate = (
+    payload as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>
+    }
+  )?.candidates?.[0]
+  const parts = candidate?.content?.parts
+  if (!Array.isArray(parts)) return ''
+
+  return parts
+    .filter((part) => typeof part?.text === 'string' && !part.thought)
+    .map((part) => part.text ?? '')
+    .join('')
+    .trim()
+}
+
+function extractOpenRouterText(payload: unknown): string {
+  const content = (
+    payload as {
+      choices?: Array<{
+        message?: {
+          content?: string | Array<{ type?: string; text?: string }>
+        }
+      }>
+    }
+  )?.choices?.[0]?.message?.content
+
+  let raw = ''
+  if (typeof content === 'string') {
+    raw = content
+  } else if (Array.isArray(content)) {
+    raw = content
+      .filter((block) => typeof block?.text === 'string')
+      .map((block) => block.text ?? '')
+      .join('')
+  }
+
+  return raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim()
+}
+
+type ProviderCallOutcome =
+  | { ok: true; text: string }
+  | { ok: false; failure: HttpFailureKind; status?: number }
+
+async function executeProviderRequest(
+  fetchImpl: typeof fetch,
+  url: string,
+  init: RequestInit,
+  extractText: (payload: unknown) => string,
+  timeoutMs: number
+): Promise<ProviderCallOutcome> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const response = await fetchImpl(url, { ...init, signal: controller.signal })
+
+    if (!response.ok) {
+      const errText = await response.text().catch(() => '')
+      return { ok: false, failure: classifyHttpFailure(response.status, errText), status: response.status }
+    }
+
+    const resultJson = await response.json().catch(() => null)
+    const text = extractText(resultJson)
+    if (!text) {
+      return {
+        ok: false,
+        status: response.status,
+        failure: {
+          isModelUnsupported: false,
+          isKeyInvalid: false,
+          isQuotaOrBilling: false,
+          isRetryable: true,
+          reason: 'empty_response',
+        },
+      }
+    }
+
+    return { ok: true, text }
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError'
+    return {
+      ok: false,
+      failure: {
+        isModelUnsupported: false,
+        isKeyInvalid: false,
+        isQuotaOrBilling: false,
+        isRetryable: true,
+        reason: isAbort ? 'timeout' : 'network_error',
+      },
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function callGeminiOnce(
+  fetchImpl: typeof fetch,
+  apiKey: string,
+  model: string,
+  systemPrompt: string,
+  turns: ChatMessageTurn[],
+  grounded: boolean,
+  timeoutMs: number
+): Promise<ProviderCallOutcome> {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
+  const effectiveSystemPrompt = grounded
+    ? systemPrompt
+    : systemPrompt + GEMINI_UNGROUNDED_SYSTEM_SUFFIX
+
+  const body: Record<string, unknown> = {
+    contents: turns.map((turn) => ({
+      role: turn.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: turn.text }],
+    })),
+    systemInstruction: {
+      parts: [{ text: effectiveSystemPrompt }],
+    },
+  }
+
+  if (grounded) {
+    body.tools = [{ google_search: {} }]
+  }
+
+  return executeProviderRequest(
+    fetchImpl,
+    url,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify(body),
+    },
+    extractGeminiText,
+    timeoutMs
+  )
+}
+
+async function callOpenRouterOnce(
+  fetchImpl: typeof fetch,
+  apiKey: string,
+  model: string,
+  systemPrompt: string,
+  turns: ChatMessageTurn[],
+  siteUrl: string,
+  siteName: string,
+  timeoutMs: number
+): Promise<ProviderCallOutcome> {
+  return executeProviderRequest(
+    fetchImpl,
+    'https://openrouter.ai/api/v1/chat/completions',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+        'HTTP-Referer': siteUrl,
+        'X-Title': siteName,
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: systemPrompt + OPENROUTER_SYSTEM_SUFFIX },
+          ...turns.map((turn) => ({ role: turn.role, content: turn.text })),
+        ],
+      }),
+    },
+    extractOpenRouterText,
+    timeoutMs
+  )
+}
+
+/**
+ * Generates an AI response with automatic multi-tier fallback:
+ * 1. Gemini with Google Search grounding (across configured keys & models)
+ * 2. Gemini without search grounding (when search/billing quota is restricted)
+ * 3. OpenRouter automatic rerouting (when Gemini quota/credits/limits fail)
+ */
+export async function generateWithFallback(params: {
+  config: AiRouteConfig
+  systemPrompt: string
+  turns: ChatMessageTurn[]
+  fetchImpl?: typeof fetch
+}): Promise<AiRouteResult> {
+  const { config, systemPrompt, turns, fetchImpl = fetch } = params
+  const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  const attempts: AiAttemptSummary[] = []
+
+  // Tier 1 & 2: Try each Gemini key (grounded first, then ungrounded)
+  for (const geminiKey of config.geminiKeys) {
+    const unsupportedModels = new Set<string>()
+    let keyInvalid = false
+
+    // Tier 1: Grounded search call
+    for (const model of config.geminiModels) {
+      const res = await callGeminiOnce(
+        fetchImpl,
+        geminiKey,
+        model,
+        systemPrompt,
+        turns,
+        true,
+        timeoutMs
+      )
+
+      if (res.ok) {
+        attempts.push({ provider: 'gemini', model, grounded: true, ok: true, status: 200 })
+        return {
+          text: res.text,
+          provider: 'gemini',
+          model,
+          grounded: true,
+          rerouted: attempts.length > 1,
+          attempts,
+        }
+      }
+
+      attempts.push({
+        provider: 'gemini',
+        model,
+        grounded: true,
+        ok: false,
+        status: res.status,
+        reason: res.failure.reason,
+      })
+
+      if (res.failure.isKeyInvalid) {
+        keyInvalid = true
+        break
+      }
+
+      if (res.failure.isModelUnsupported) {
+        unsupportedModels.add(model)
+        continue
+      }
+
+      // Quota, billing, search tool restriction, or transient failure -> fall through to ungrounded
+      break
+    }
+
+    if (keyInvalid) {
+      continue
+    }
+
+    // Tier 2: Ungrounded Gemini call on remaining supported models
+    for (const model of config.geminiModels) {
+      if (unsupportedModels.has(model)) continue
+
+      const res = await callGeminiOnce(
+        fetchImpl,
+        geminiKey,
+        model,
+        systemPrompt,
+        turns,
+        false,
+        timeoutMs
+      )
+
+      if (res.ok) {
+        attempts.push({ provider: 'gemini', model, grounded: false, ok: true, status: 200 })
+        return {
+          text: res.text,
+          provider: 'gemini',
+          model,
+          grounded: false,
+          rerouted: true,
+          attempts,
+        }
+      }
+
+      attempts.push({
+        provider: 'gemini',
+        model,
+        grounded: false,
+        ok: false,
+        status: res.status,
+        reason: res.failure.reason,
+      })
+
+      if (res.failure.isModelUnsupported) {
+        continue
+      }
+
+      // Key quota/credits exhausted or server failure -> move to next Gemini key or OpenRouter
+      break
+    }
+  }
+
+  // Tier 3: Automatic reroute to OpenRouter
+  const siteUrl = config.siteUrl || 'https://www.nexmess.shop'
+  const siteName = config.siteName || 'NexMessAI'
+
+  for (const openRouterKey of config.openRouterKeys) {
+    for (const model of config.openRouterModels) {
+      const res = await callOpenRouterOnce(
+        fetchImpl,
+        openRouterKey,
+        model,
+        systemPrompt,
+        turns,
+        siteUrl,
+        siteName,
+        timeoutMs
+      )
+
+      if (res.ok) {
+        attempts.push({ provider: 'openrouter', model, grounded: false, ok: true, status: 200 })
+        return {
+          text: res.text,
+          provider: 'openrouter',
+          model,
+          grounded: false,
+          rerouted: true,
+          attempts,
+        }
+      }
+
+      attempts.push({
+        provider: 'openrouter',
+        model,
+        grounded: false,
+        ok: false,
+        status: res.status,
+        reason: res.failure.reason,
+      })
+
+      if (res.failure.isKeyInvalid) {
+        break
+      }
+
+      // For 402 (no paid credits), 429 (free pool busy), 404, 5xx, timeout -> try next model
+      if (!res.failure.isRetryable) {
+        break
+      }
+    }
+  }
+
+  throw new AiRoutingError('All configured AI providers failed or reached quota limits.', attempts)
+}

@@ -176,8 +176,8 @@ export default function AIMarketAssistant() {
       })
 
       if (!response.ok) {
-        const errData = await response.json()
-        throw new Error(errData.error || 'Failed to get response from assistant.')
+        const errData = (await response.json().catch(() => null)) as { error?: string } | null
+        throw new Error(errData?.error || 'Failed to get response from assistant.')
       }
     } catch (error: unknown) {
       toast.error(sanitizeAppError(error, 'Error communicating with AI assistant.'))

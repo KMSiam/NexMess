@@ -181,10 +181,12 @@ export default function PrivacyPage() {
                       : 'Powers authentication, PostgreSQL storage, and file hosting behind strict Row-Level Security (RLS) isolation.'}
                   </li>
                   <li>
-                    <strong className="text-nex-text">Google Gemini API (NexMessAI):</strong>{' '}
+                    <strong className="text-nex-text">
+                      Google Gemini &amp; OpenRouter (NexMessAI):
+                    </strong>{' '}
                     {isBangla
-                      ? 'নেক্সমেস এআই সহকারীর মাধ্যমে আপনার এলাকার বাজার দর ও মেন্যু পরামর্শ দিতে কেবল আপনার মেসের লোকেশন ও প্রশ্ন পাঠানো হয়।'
-                      : 'Used to answer location-aware grocery price, shopping list, and meal planning queries in NexMessAI (read-only; cannot alter mess records).'}
+                      ? 'নেক্সমেস এআই সহকারীর মাধ্যমে আপনার এলাকার বাজার দর ও মেন্যু পরামর্শ দিতে কেবল আপনার মেসের লোকেশন ও প্রশ্ন পাঠানো হয় (কোটা শেষ হলে স্বয়ংক্রিয়ভাবে OpenRouter ব্যাকআপ রাউটিং ব্যবহৃত হয়)।'
+                      : 'Used to answer location-aware grocery price, shopping list, and meal planning queries in NexMessAI (with automatic OpenRouter failover when primary Gemini quota is exhausted; strictly read-only).'}
                   </li>
                   <li>
                     <strong className="text-nex-text">Sentry & PostHog (Observability):</strong>{' '}
