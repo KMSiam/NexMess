@@ -325,6 +325,28 @@
       "pdf": "PDF",
       "refreshedToast": "Report refreshed with the latest data",
       "downloadedToast": "PDF downloaded"
+    },
+    "calculator": {
+      "title": "Quick Calculator",
+      "open": "Open calculator",
+      "close": "Close calculator",
+      "history": "History",
+      "backToKeypad": "Keypad",
+      "clearHistory": "Clear history",
+      "emptyHistory": "No calculations yet",
+      "emptyHistoryDesc": "Your recent calculations will appear here.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "splitMembers": "Split ÷ {{count}}",
+      "splitMembersTitle": "Divide current value equally among {{count}} members",
+      "perMemberHint": "Per member",
+      "error": "Cannot divide by 0",
+      "clear": "Clear",
+      "backspace": "Backspace",
+      "percent": "Percent",
+      "toggleSign": "Toggle sign",
+      "equals": "Equals",
+      "keyboardHint": "Keyboard ready"
     }
   },
   "market": {

@@ -325,6 +325,28 @@
       "pdf": "PDF",
       "refreshedToast": "সর্বশেষ তথ্য দিয়ে রিপোর্ট রিফ্রেশ করা হয়েছে",
       "downloadedToast": "পিডিএফ (PDF) ডাউনলোড সম্পন্ন হয়েছে"
+    },
+    "calculator": {
+      "title": "কুইক ক্যালকুলেটর",
+      "open": "ক্যালকুলেটর খুলুন",
+      "close": "ক্যালকুলেটর বন্ধ করুন",
+      "history": "হিসাবের তালিকা",
+      "backToKeypad": "কী-প্যাড",
+      "clearHistory": "তালিকা মুছুন",
+      "emptyHistory": "এখনও কোনো হিসাব নেই",
+      "emptyHistoryDesc": "আপনার সাম্প্রতিক হিসাবগুলো এখানে দেখা যাবে।",
+      "copy": "কপি",
+      "copied": "কপি হয়েছে",
+      "splitMembers": "ভাগ ÷ {{count}}",
+      "splitMembersTitle": "বর্তমান মানটি {{count}} জন সদস্যের মধ্যে সমানভাবে ভাগ করুন",
+      "perMemberHint": "জনপ্রতি হিসাব",
+      "error": "০ দিয়ে ভাগ করা যায় না",
+      "clear": "মুছুন",
+      "backspace": "এক ঘর মুছুন",
+      "percent": "শতাংশ",
+      "toggleSign": "চিহ্ন পরিবর্তন",
+      "equals": "সমান",
+      "keyboardHint": "কীবোর্ড সাপোর্ট"
     }
   },
   "market": {

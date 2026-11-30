@@ -29,6 +29,7 @@ import SummaryTab from './components/SummaryTab'
 import SettleUpSheet from './components/SettleUpSheet'
 import SpendingBreakdown from './components/SpendingBreakdown'
 import HistoryTab from './components/HistoryTab'
+import FinanceCalculator from './components/FinanceCalculator'
 
 type Tab = 'expenses' | 'deposits' | 'fixed' | 'summary' | 'history'
 const VALID_FINANCE_TABS = new Set<Tab>(['expenses', 'deposits', 'fixed', 'summary', 'history'])
@@ -643,7 +644,7 @@ export default function FinancePage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5">
+    <div className="mx-auto max-w-5xl space-y-5 pb-16 md:pb-14">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <Wallet className="text-nex-primary h-6 w-6" />
@@ -773,6 +774,8 @@ export default function FinancePage() {
         onConfirm={handleConfirmDeleteFixedCost}
         onCancel={() => setDeleteFixedCostId(null)}
       />
+
+      <FinanceCalculator memberCount={approvedMembers.length} />
     </div>
   )
 }
