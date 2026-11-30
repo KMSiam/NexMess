@@ -8,6 +8,7 @@ export interface AiRouteConfig {
   geminiModels: string[]
   openRouterKeys: string[]
   openRouterModels: string[]
+  enableGeminiSearchGrounding?: boolean
   siteUrl?: string
   siteName?: string
   timeoutMs?: number
@@ -48,17 +49,14 @@ export const DEFAULT_GEMINI_MODELS = [
   'gemini-2.5-flash',
 ] as const
 
-export const DEFAULT_OPENROUTER_MODELS = ['openrouter/free', 'openrouter/auto'] as const
+export const DEFAULT_OPENROUTER_MODELS = ['openrouter/free'] as const
 
 const DEFAULT_TIMEOUT_MS = 20_000
 const DEFAULT_GEMINI_MAX_OUTPUT_TOKENS = 1024
 const DEFAULT_OPENROUTER_MAX_TOKENS = 2048
 
-const GEMINI_UNGROUNDED_SYSTEM_SUFFIX =
-  '\n\nADDITIONAL INFO:\nLive Google Search is currently unavailable or key quota/credits are depleted. Fall back to your general knowledge and estimate typical local prices for this region.'
-
-const OPENROUTER_SYSTEM_SUFFIX =
-  '\n\nADDITIONAL INFO:\nLive Google Search is unavailable because the primary Gemini service was rerouted to backup AI. Fall back to your general knowledge and estimate typical local prices for this region accurately.'
+const UNGROUNDED_FALLBACK_SYSTEM_SUFFIX =
+  '\n\nADDITIONAL INFO:\nLive web search is unavailable for this request. Combine the mess recent expenses with your general knowledge to estimate typical local prices for this region.'
 
 /**
  * Parses comma/newline/semicolon-separated values and deduplicates while preserving order.
@@ -109,8 +107,10 @@ export function buildAiRouteConfigFromEnv(
     getEnv('OPENROUTER_MODEL'),
     getEnv('OPENROUTER_MODELS')
   )
-  const allowPaidFallback = getEnv('OPENROUTER_ALLOW_PAID_FALLBACK') !== 'false'
-  const baseOrDefaults = allowPaidFallback ? [...DEFAULT_OPENROUTER_MODELS] : ['openrouter/free']
+  const allowPaidFallback = getEnv('OPENROUTER_ALLOW_PAID_FALLBACK') === 'true'
+  const baseOrDefaults = allowPaidFallback
+    ? [...DEFAULT_OPENROUTER_MODELS, 'openrouter/auto']
+    : [...DEFAULT_OPENROUTER_MODELS]
   const openRouterModels =
     configuredOrModels.length > 0
       ? parseEnvList(...configuredOrModels, ...baseOrDefaults)
@@ -121,6 +121,7 @@ export function buildAiRouteConfigFromEnv(
     geminiModels,
     openRouterKeys,
     openRouterModels,
+    enableGeminiSearchGrounding: getEnv('GEMINI_ENABLE_SEARCH') === 'true',
     siteUrl: getEnv('ALLOWED_ORIGIN') || 'https://www.nexmess.shop',
     siteName: 'NexMessAI',
   }
@@ -282,12 +283,14 @@ async function callGeminiOnce(
   systemPrompt: string,
   turns: ChatMessageTurn[],
   grounded: boolean,
+  hasExternalSearchContext: boolean,
   timeoutMs: number
 ): Promise<ProviderCallOutcome> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
-  const effectiveSystemPrompt = grounded
-    ? systemPrompt
-    : systemPrompt + GEMINI_UNGROUNDED_SYSTEM_SUFFIX
+  const effectiveSystemPrompt =
+    grounded || hasExternalSearchContext
+      ? systemPrompt
+      : systemPrompt + UNGROUNDED_FALLBACK_SYSTEM_SUFFIX
 
   const body: Record<string, unknown> = {
     contents: turns.map((turn) => ({
@@ -326,10 +329,15 @@ async function callOpenRouterOnce(
   model: string,
   systemPrompt: string,
   turns: ChatMessageTurn[],
+  hasExternalSearchContext: boolean,
   siteUrl: string,
   siteName: string,
   timeoutMs: number
 ): Promise<ProviderCallOutcome> {
+  const effectiveSystemPrompt = hasExternalSearchContext
+    ? systemPrompt
+    : systemPrompt + UNGROUNDED_FALLBACK_SYSTEM_SUFFIX
+
   return executeProviderRequest(
     fetchImpl,
     'https://openrouter.ai/api/v1/chat/completions',
@@ -345,7 +353,7 @@ async function callOpenRouterOnce(
         model,
         max_tokens: DEFAULT_OPENROUTER_MAX_TOKENS,
         messages: [
-          { role: 'system', content: systemPrompt + OPENROUTER_SYSTEM_SUFFIX },
+          { role: 'system', content: effectiveSystemPrompt },
           ...turns.map((turn) => ({ role: turn.role, content: turn.text })),
         ],
       }),
@@ -357,77 +365,86 @@ async function callOpenRouterOnce(
 
 /**
  * Generates an AI response with automatic multi-tier fallback:
- * 1. Gemini with Google Search grounding (across configured keys & models)
- * 2. Gemini without search grounding (when search/billing quota is restricted)
- * 3. OpenRouter automatic rerouting (when Gemini quota/credits/limits fail)
+ * 1. Optional Gemini with Google Search grounding (when GEMINI_ENABLE_SEARCH=true)
+ * 2. Free-tier Gemini across configured keys & models (with Exa/Tavily context if present)
+ * 3. OpenRouter free-tier automatic rerouting (when Gemini quota/limits fail)
  */
 export async function generateWithFallback(params: {
   config: AiRouteConfig
   systemPrompt: string
   turns: ChatMessageTurn[]
+  hasExternalSearchContext?: boolean
   fetchImpl?: typeof fetch
 }): Promise<AiRouteResult> {
-  const { config, systemPrompt, turns, fetchImpl = fetch } = params
+  const {
+    config,
+    systemPrompt,
+    turns,
+    hasExternalSearchContext = false,
+    fetchImpl = fetch,
+  } = params
   const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  const tryGeminiSearch = config.enableGeminiSearchGrounding === true
   const attempts: AiAttemptSummary[] = []
 
-  // Tier 1 & 2: Try each Gemini key (grounded first, then ungrounded)
+  // Tier 1 & 2: Try each Gemini key (optional grounded search first, then free-tier ungrounded)
   for (const geminiKey of config.geminiKeys) {
     const unsupportedModels = new Set<string>()
     let keyInvalid = false
 
-    // Tier 1: Grounded search call
-    for (const model of config.geminiModels) {
-      const res = await callGeminiOnce(
-        fetchImpl,
-        geminiKey,
-        model,
-        systemPrompt,
-        turns,
-        true,
-        timeoutMs
-      )
+    if (tryGeminiSearch) {
+      for (const model of config.geminiModels) {
+        const res = await callGeminiOnce(
+          fetchImpl,
+          geminiKey,
+          model,
+          systemPrompt,
+          turns,
+          true,
+          hasExternalSearchContext,
+          timeoutMs
+        )
 
-      if (res.ok) {
-        attempts.push({ provider: 'gemini', model, grounded: true, ok: true, status: 200 })
-        return {
-          text: res.text,
+        if (res.ok) {
+          attempts.push({ provider: 'gemini', model, grounded: true, ok: true, status: 200 })
+          return {
+            text: res.text,
+            provider: 'gemini',
+            model,
+            grounded: true,
+            rerouted: attempts.length > 1,
+            attempts,
+          }
+        }
+
+        attempts.push({
           provider: 'gemini',
           model,
           grounded: true,
-          rerouted: attempts.length > 1,
-          attempts,
+          ok: false,
+          status: res.status,
+          reason: res.failure.reason,
+        })
+
+        if (res.failure.isKeyInvalid) {
+          keyInvalid = true
+          break
         }
-      }
 
-      attempts.push({
-        provider: 'gemini',
-        model,
-        grounded: true,
-        ok: false,
-        status: res.status,
-        reason: res.failure.reason,
-      })
+        if (res.failure.isModelUnsupported) {
+          unsupportedModels.add(model)
+          continue
+        }
 
-      if (res.failure.isKeyInvalid) {
-        keyInvalid = true
         break
       }
 
-      if (res.failure.isModelUnsupported) {
-        unsupportedModels.add(model)
+      if (keyInvalid) {
         continue
       }
-
-      // Quota, billing, search tool restriction, or transient failure -> fall through to ungrounded
-      break
     }
 
-    if (keyInvalid) {
-      continue
-    }
-
-    // Tier 2: Ungrounded Gemini call on remaining supported models
+    // Standard Gemini call on supported models
     for (const model of config.geminiModels) {
       if (unsupportedModels.has(model)) continue
 
@@ -438,6 +455,7 @@ export async function generateWithFallback(params: {
         systemPrompt,
         turns,
         false,
+        hasExternalSearchContext,
         timeoutMs
       )
 
@@ -448,7 +466,7 @@ export async function generateWithFallback(params: {
           provider: 'gemini',
           model,
           grounded: false,
-          rerouted: true,
+          rerouted: attempts.length > 1,
           attempts,
         }
       }
@@ -461,6 +479,10 @@ export async function generateWithFallback(params: {
         status: res.status,
         reason: res.failure.reason,
       })
+
+      if (res.failure.isKeyInvalid) {
+        break
+      }
 
       if (res.failure.isModelUnsupported) {
         continue
@@ -483,6 +505,7 @@ export async function generateWithFallback(params: {
         model,
         systemPrompt,
         turns,
+        hasExternalSearchContext,
         siteUrl,
         siteName,
         timeoutMs
@@ -513,7 +536,7 @@ export async function generateWithFallback(params: {
         break
       }
 
-      // For 402 (no paid credits), 429 (free pool busy), 404, 5xx, timeout -> try next model
+      // For 402, 429, 404, 5xx, timeout -> try next model
       if (!res.failure.isRetryable) {
         break
       }

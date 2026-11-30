@@ -21,7 +21,8 @@ function makeConfig(overrides: Partial<AiRouteConfig> = {}): AiRouteConfig {
     geminiKeys: ['gemini-primary'],
     geminiModels: ['gemini-3.5-flash-lite', 'gemini-3-flash-preview'],
     openRouterKeys: ['or-primary'],
-    openRouterModels: ['openrouter/free', 'openrouter/auto'],
+    openRouterModels: ['openrouter/free'],
+    enableGeminiSearchGrounding: false,
     siteUrl: 'https://www.nexmess.shop',
     siteName: 'NexMessAI',
     timeoutMs: 5000,
@@ -39,7 +40,7 @@ describe('aiRouter config helpers', () => {
     ])
   })
 
-  it('builds default config with primary, fallback, and list keys', () => {
+  it('defaults to strictly free mode (no paid OpenRouter fallback and search grounding off)', () => {
     const env: Record<string, string | undefined> = {
       GEMINI_API_KEY: 'g-1',
       GEMINI_FALLBACK_API_KEY: 'g-2',
@@ -56,20 +57,23 @@ describe('aiRouter config helpers', () => {
       'meta-llama/llama-3.3-70b-instruct:free',
       ...DEFAULT_OPENROUTER_MODELS,
     ])
+    expect(config.enableGeminiSearchGrounding).toBe(false)
   })
 
-  it('omits paid OpenRouter fallback when OPENROUTER_ALLOW_PAID_FALLBACK=false', () => {
+  it('includes openrouter/auto and Gemini search only when explicitly opted in', () => {
     const env: Record<string, string | undefined> = {
       OPENROUTER_API_KEY: 'or-1',
-      OPENROUTER_ALLOW_PAID_FALLBACK: 'false',
+      OPENROUTER_ALLOW_PAID_FALLBACK: 'true',
+      GEMINI_ENABLE_SEARCH: 'true',
     }
     const config = buildAiRouteConfigFromEnv((k) => env[k])
-    expect(config.openRouterModels).toEqual(['openrouter/free'])
+    expect(config.openRouterModels).toEqual(['openrouter/free', 'openrouter/auto'])
+    expect(config.enableGeminiSearchGrounding).toBe(true)
   })
 })
 
 describe('generateWithFallback', () => {
-  it('returns grounded Gemini response on primary success without rerouting', async () => {
+  it('calls free-tier Gemini directly without google_search in default free mode', async () => {
     const fetchMock = vi.fn(async () =>
       jsonResponse({
         candidates: [{ content: { parts: [{ text: 'Rice: ৳75/kg' }] } }],
@@ -80,12 +84,13 @@ describe('generateWithFallback', () => {
       config: makeConfig(),
       systemPrompt: 'System prompt',
       turns: [{ role: 'user', text: 'Rice price?' }],
+      hasExternalSearchContext: true,
       fetchImpl: fetchMock as unknown as typeof fetch,
     })
 
     expect(result.provider).toBe('gemini')
     expect(result.model).toBe('gemini-3.5-flash-lite')
-    expect(result.grounded).toBe(true)
+    expect(result.grounded).toBe(false)
     expect(result.rerouted).toBe(false)
     expect(result.text).toBe('Rice: ৳75/kg')
     expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -94,11 +99,31 @@ describe('generateWithFallback', () => {
     expect(url).toContain('models/gemini-3.5-flash-lite:generateContent')
     expect((init.headers as Record<string, string>)['x-goog-api-key']).toBe('gemini-primary')
     const parsedBody = JSON.parse(init.body as string)
-    expect(parsedBody.tools).toEqual([{ google_search: {} }])
+    expect(parsedBody.tools).toBeUndefined()
+    expect(parsedBody.systemInstruction.parts[0].text).toBe('System prompt')
     expect(parsedBody.generationConfig).toEqual({
       maxOutputTokens: 1024,
       thinkingConfig: { thinkingLevel: 'MINIMAL' },
     })
+  })
+
+  it('uses Google Search grounding when enableGeminiSearchGrounding is true', async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({
+        candidates: [{ content: { parts: [{ text: 'Grounded price' }] } }],
+      })
+    )
+
+    const result = await generateWithFallback({
+      config: makeConfig({ enableGeminiSearchGrounding: true }),
+      systemPrompt: 'System prompt',
+      turns: [{ role: 'user', text: 'Rice price?' }],
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    })
+
+    expect(result.grounded).toBe(true)
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(JSON.parse(init.body as string).tools).toEqual([{ google_search: {} }])
   })
 
   it('uses thinkingBudget=0 when falling back to legacy Gemini 2.5 models', async () => {
@@ -121,6 +146,7 @@ describe('generateWithFallback', () => {
     })
 
     expect(result.model).toBe('gemini-2.5-flash')
+    expect(result.rerouted).toBe(true)
     const [, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit]
     expect(JSON.parse(init.body as string).generationConfig).toEqual({
       maxOutputTokens: 1024,
@@ -154,33 +180,7 @@ describe('generateWithFallback', () => {
     expect(result.text).toBe('Final answer')
   })
 
-  it('falls back across Gemini models on 404 model-not-found', async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        jsonResponse({ error: { code: 404, message: 'Model not found' } }, 404)
-      )
-      .mockResolvedValueOnce(
-        jsonResponse({
-          candidates: [{ content: { parts: [{ text: 'Fallback model worked' }] } }],
-        })
-      )
-
-    const result = await generateWithFallback({
-      config: makeConfig(),
-      systemPrompt: 'Sys',
-      turns: [{ role: 'user', text: 'Prices?' }],
-      fetchImpl: fetchMock as unknown as typeof fetch,
-    })
-
-    expect(result.provider).toBe('gemini')
-    expect(result.model).toBe('gemini-3-flash-preview')
-    expect(result.grounded).toBe(true)
-    expect(result.rerouted).toBe(true)
-    expect(result.text).toBe('Fallback model worked')
-  })
-
-  it('falls back to ungrounded Gemini when grounded call hits 402 billing exhaustion', async () => {
+  it('falls back to ungrounded Gemini when grounded search hits 402 billing exhaustion', async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
@@ -196,7 +196,7 @@ describe('generateWithFallback', () => {
       )
 
     const result = await generateWithFallback({
-      config: makeConfig(),
+      config: makeConfig({ enableGeminiSearchGrounding: true }),
       systemPrompt: 'Sys',
       turns: [{ role: 'user', text: 'Prices?' }],
       fetchImpl: fetchMock as unknown as typeof fetch,
@@ -209,18 +209,12 @@ describe('generateWithFallback', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
-  it('reroutes automatically to OpenRouter when Gemini quota/credits finish', async () => {
+  it('reroutes automatically to OpenRouter free when Gemini quota finishes', async () => {
     const fetchMock = vi
       .fn()
-      // Grounded Gemini 429
       .mockResolvedValueOnce(
         jsonResponse({ error: { code: 429, status: 'RESOURCE_EXHAUSTED' } }, 429)
       )
-      // Ungrounded Gemini 402
-      .mockResolvedValueOnce(
-        jsonResponse({ error: { code: 402, status: 'RESOURCE_EXHAUSTED' } }, 402)
-      )
-      // OpenRouter succeeds and strips <think> tags
       .mockResolvedValueOnce(
         jsonResponse({
           choices: [
@@ -235,11 +229,12 @@ describe('generateWithFallback', () => {
 
     const result = await generateWithFallback({
       config: makeConfig(),
-      systemPrompt: 'Mess context',
+      systemPrompt: 'Mess context with Exa',
       turns: [
         { role: 'assistant', text: 'Previous update' },
         { role: 'user', text: 'Onion price today?' },
       ],
+      hasExternalSearchContext: true,
       fetchImpl: fetchMock as unknown as typeof fetch,
     })
 
@@ -249,13 +244,13 @@ describe('generateWithFallback', () => {
     expect(result.rerouted).toBe(true)
     expect(result.text).toBe('Onion: ৳55/kg')
 
-    const [orUrl, orInit] = fetchMock.mock.calls[2] as unknown as [string, RequestInit]
+    const [orUrl, orInit] = fetchMock.mock.calls[1] as unknown as [string, RequestInit]
     expect(orUrl).toBe('https://openrouter.ai/api/v1/chat/completions')
     expect((orInit.headers as Record<string, string>).Authorization).toBe('Bearer or-primary')
     const orBody = JSON.parse(orInit.body as string)
     expect(orBody.model).toBe('openrouter/free')
     expect(orBody.max_tokens).toBe(2048)
-    expect(orBody.messages[0].role).toBe('system')
+    expect(orBody.messages[0]).toEqual({ role: 'system', content: 'Mess context with Exa' })
     expect(orBody.messages[1]).toEqual({ role: 'assistant', content: 'Previous update' })
     expect(orBody.messages[2]).toEqual({ role: 'user', content: 'Onion price today?' })
   })
@@ -263,9 +258,7 @@ describe('generateWithFallback', () => {
   it('falls back to backup Gemini key before OpenRouter when configured', async () => {
     const fetchMock = vi
       .fn()
-      // Key 1 invalid (401) -> skips ungrounded on key 1 immediately
       .mockResolvedValueOnce(jsonResponse({ error: { code: 401, message: 'Invalid key' } }, 401))
-      // Key 2 succeeds grounded
       .mockResolvedValueOnce(
         jsonResponse({
           candidates: [{ content: { parts: [{ text: 'Backup Gemini worked' }] } }],
@@ -280,20 +273,17 @@ describe('generateWithFallback', () => {
     })
 
     expect(result.provider).toBe('gemini')
-    expect(result.grounded).toBe(true)
     expect(result.text).toBe('Backup Gemini worked')
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
-  it('reroutes to OpenRouter on Gemini network failure and falls over OpenRouter models', async () => {
+  it('reroutes to OpenRouter on Gemini network failure', async () => {
     const fetchMock = vi
       .fn()
       .mockRejectedValueOnce(new Error('Network down'))
-      .mockRejectedValueOnce(new Error('Network down'))
-      .mockResolvedValueOnce(jsonResponse({ error: { message: 'Rate limited' } }, 429))
       .mockResolvedValueOnce(
         jsonResponse({
-          choices: [{ message: { content: 'Served by auto fallback' } }],
+          choices: [{ message: { content: 'Served by OpenRouter free' } }],
         })
       )
 
@@ -305,8 +295,8 @@ describe('generateWithFallback', () => {
     })
 
     expect(result.provider).toBe('openrouter')
-    expect(result.model).toBe('openrouter/auto')
-    expect(result.text).toBe('Served by auto fallback')
+    expect(result.model).toBe('openrouter/free')
+    expect(result.text).toBe('Served by OpenRouter free')
   })
 
   it('works with OpenRouter alone when no Gemini keys are configured', async () => {
@@ -351,7 +341,7 @@ describe('generateWithFallback', () => {
       })
     } catch (err) {
       const routingErr = err as AiRoutingError
-      expect(routingErr.attempts.length).toBe(4)
+      expect(routingErr.attempts.length).toBe(2)
       expect(JSON.stringify(routingErr.attempts)).not.toContain('gemini-primary')
       expect(JSON.stringify(routingErr.attempts)).not.toContain('or-primary')
     }

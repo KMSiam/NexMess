@@ -182,11 +182,11 @@ export default function PrivacyPage() {
                   </li>
                   <li>
                     <strong className="text-nex-text">
-                      Google Gemini &amp; OpenRouter (NexMessAI):
+                      Google Gemini, OpenRouter &amp; Exa (NexMessAI):
                     </strong>{' '}
                     {isBangla
-                      ? 'নেক্সমেস এআই সহকারীর মাধ্যমে আপনার এলাকার বাজার দর ও মেন্যু পরামর্শ দিতে কেবল আপনার মেসের লোকেশন ও প্রশ্ন পাঠানো হয় (কোটা শেষ হলে স্বয়ংক্রিয়ভাবে OpenRouter ব্যাকআপ রাউটিং ব্যবহৃত হয়)।'
-                      : 'Used to answer location-aware grocery price, shopping list, and meal planning queries in NexMessAI (with automatic OpenRouter failover when primary Gemini quota is exhausted; strictly read-only).'}
+                      ? 'নেক্সমেস এআই সহকারীর মাধ্যমে আপনার এলাকার লাইভ বাজার দর ও মেন্যু পরামর্শ দিতে কেবল আপনার মেসের লোকেশন ও প্রশ্ন পাঠানো হয় (কোটা শেষ হলে স্বয়ংক্রিয়ভাবে ব্যাকআপ প্রোভাইডার ব্যবহৃত হয়)।'
+                      : 'Used to fetch local grocery price snippets and answer shopping list or meal planning queries in NexMessAI (with automatic free-tier failover; strictly read-only).'}
                   </li>
                   <li>
                     <strong className="text-nex-text">Sentry & PostHog (Observability):</strong>{' '}

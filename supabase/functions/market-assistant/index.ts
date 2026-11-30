@@ -1,9 +1,11 @@
-// Supabase Edge Function — AI Market Assistant with Gemini Search Grounding + OpenRouter Fallback
+// Supabase Edge Function — AI Market Assistant with Free Exa/Tavily Live Search + Gemini/OpenRouter Fallback
 // Deploy: supabase functions deploy market-assistant
 // Secrets supported:
 //   GEMINI_API_KEY (primary Google AI Studio Gemini API key)
 //   GEMINI_FALLBACK_API_KEY / GEMINI_API_KEYS (optional backup Gemini keys)
 //   OPENROUTER_API_KEY (backup OpenRouter API key when Gemini limit/credits finish)
+//   EXA_API_KEY (primary free live web search key)
+//   TAVILY_API_KEY (optional backup live web search key)
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import {
@@ -12,6 +14,12 @@ import {
   generateWithFallback,
   type ChatMessageTurn,
 } from './aiRouter.ts'
+import {
+  buildSearchConfigFromEnv,
+  needsMarketSearch,
+  searchMarketPrices,
+  type SearchCacheStore,
+} from './marketSearch.ts'
 
 const ALLOWED_ORIGINS = new Set([
   'https://www.nexmess.shop',
@@ -353,7 +361,63 @@ Please ask your Mess Manager to configure the location in **Settings > Mess Deta
         )
         .join('\n') || 'No recent expenses logged.'
 
-    // Construct Context details for Gemini System prompt
+    const searchConfig = buildSearchConfigFromEnv((name) => Deno.env.get(name))
+    const searchCacheStore: SearchCacheStore = {
+      get: async (cacheKey) => {
+        const { data } = await serviceSupabase
+          .from('market_price_cache')
+          .select('cache_key, location, query, provider, summary, expires_at')
+          .eq('cache_key', cacheKey)
+          .gt('expires_at', new Date().toISOString())
+          .maybeSingle()
+
+        if (!data) return null
+        return {
+          cacheKey: data.cache_key,
+          location: data.location,
+          query: data.query,
+          provider: data.provider as 'exa' | 'tavily',
+          summary: data.summary,
+          expiresAt: data.expires_at,
+        }
+      },
+      set: async (entry) => {
+        await serviceSupabase.from('market_price_cache').upsert(
+          {
+            cache_key: entry.cacheKey,
+            location: entry.location,
+            query: entry.query,
+            provider: entry.provider,
+            summary: entry.summary,
+            expires_at: entry.expiresAt,
+          },
+          { onConflict: 'cache_key' }
+        )
+      },
+    }
+
+    const requiresMarketSearch = needsMarketSearch(action, message)
+    const searchResult = await searchMarketPrices({
+      config: searchConfig,
+      action,
+      location,
+      targetDate,
+      message,
+      cacheStore: searchCacheStore,
+    })
+
+    if (!searchResult.ok && !searchResult.skipped && searchResult.attempts.length > 0) {
+      console.warn(
+        '[market-assistant] Live web search fallback exhausted:',
+        JSON.stringify(searchResult.attempts)
+      )
+    }
+
+    const liveSearchSection = searchResult.ok
+      ? `\n🌐 LIVE WEB MARKET PRICES (${searchResult.provider.toUpperCase()}${searchResult.cached ? ' cached' : ''} for "${location}" on ${targetDate}):\n${searchResult.context}\n`
+      : ''
+
+    // Construct Context details for AI System prompt
     const messContextPrompt = `
 You are "NexMessAI" — the smart bazaar assistant for mess "${mess.name}" at "${location}".
 Date: ${targetDate} | Members: ${totalMembers || '?'} | Monthly Spend So Far: ${monthlyTotal}
@@ -366,7 +430,7 @@ ${scheduleList}
 
 💸 RECENT EXPENSES:
 ${expensesList}
-
+${liveSearchSection}
 ═══ RESPONSE STYLE RULES (CRITICAL) ═══
 • Be SHORT & PUNCHY. Members should read your answer in under 30 seconds.
 • Use tables for prices (| Item | Price | Qty | Cost |). Never write prices as paragraphs.
@@ -377,7 +441,11 @@ ${expensesList}
 
 ═══ OPERATIONAL RULES ═══
 1. READ-ONLY advisor. Cannot edit data. Guide members to the correct app page instead.
-2. Use Google Search grounding for live local prices at "${location}".
+2. ${
+      searchResult.ok
+        ? `Prioritize the LIVE WEB MARKET PRICES above and recent mess expenses for "${location}".`
+        : `Use live search grounding if available, otherwise combine recent mess expenses with typical local market prices at "${location}".`
+    }
 3. Currency: Use local format (e.g., ৳ for Bangladesh, ₹ for India, $ for US).
 4. Quantity estimation guide: ~100g rice/person, ~120-150g protein/person, ~80g vegetables/person, ~15ml oil/person.
 5. For shopping lists, prioritize today's menu ingredients (Lunch: "${todayLunch || 'TBD'}", Dinner: "${todayDinner || 'TBD'}") for ${activeLunchCount} lunch + ${activeDinnerCount} dinner pax.
@@ -423,6 +491,7 @@ No intros, no filler. Straight to the data.`,
       config: routeConfig,
       systemPrompt: messContextPrompt,
       turns,
+      hasExternalSearchContext: searchResult.ok,
     })
 
     if (aiResult.rerouted) {
@@ -432,6 +501,7 @@ No intros, no filler. Straight to the data.`,
           provider: aiResult.provider,
           model: aiResult.model,
           grounded: aiResult.grounded,
+          searchProvider: searchResult.ok ? searchResult.provider : null,
           attempts: aiResult.attempts,
         })
       )
@@ -439,18 +509,13 @@ No intros, no filler. Straight to the data.`,
 
     let responseText = aiResult.text
 
-    if (aiResult.provider === 'gemini' && !aiResult.grounded) {
+    if (requiresMarketSearch && !searchResult.ok && !aiResult.grounded) {
       if (
-        !responseText.includes('Live Google Search is') &&
-        !responseText.includes('Live search is disabled')
+        !responseText.includes('typical local market') &&
+        !responseText.includes('Live Google Search is')
       ) {
         responseText +=
-          '\n\n*(Notice: Live Google Search is temporarily unavailable or quota is depleted. Showing estimates based on general market trends.)*'
-      }
-    } else if (aiResult.provider === 'openrouter') {
-      if (!responseText.includes('OpenRouter backup AI')) {
-        responseText +=
-          '\n\n*(Notice: Primary Gemini limit reached — automatically routed via OpenRouter backup AI. Showing estimates based on general market trends.)*'
+          '\n\n*(Note: Live web price lookup is temporarily unavailable — estimates use your mess expenses and typical local market rates.)*'
       }
     }
 
@@ -476,7 +541,9 @@ No intros, no filler. Straight to the data.`,
         text: responseText,
         provider: aiResult.provider,
         model: aiResult.model,
-        grounded: aiResult.grounded,
+        grounded: aiResult.grounded || searchResult.ok,
+        searchProvider: searchResult.ok ? searchResult.provider : null,
+        searchCached: searchResult.ok ? searchResult.cached : false,
       }),
       {
         status: 200,

@@ -275,11 +275,14 @@ NexMess includes edge functions in `supabase/functions/`:
 Set the secrets via the Supabase Dashboard (**Edge Functions** -> **Secrets**) or via the Supabase CLI:
 
 ```bash
-# Google Gemini API Key for NexMess AI (Primary)
+# Google Gemini API Key for NexMess AI (Primary Free Tier: gemini-3.5-flash-lite)
 supabase secrets set GEMINI_API_KEY=your-gemini-api-key
 
-# OpenRouter API Key for Automatic AI Failover (Fallback when Gemini quota/credits finish)
+# OpenRouter API Key for Automatic Free AI Failover (openrouter/free)
 supabase secrets set OPENROUTER_API_KEY=your-openrouter-api-key
+
+# Exa API Key for Cached Live Local Market Prices (Free Tier)
+supabase secrets set EXA_API_KEY=your-exa-api-key
 
 # Resend API Key for Feedback Emails
 supabase secrets set RESEND_API_KEY=your-resend-api-key
