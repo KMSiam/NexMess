@@ -19,7 +19,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 function makeConfig(overrides: Partial<AiRouteConfig> = {}): AiRouteConfig {
   return {
     geminiKeys: ['gemini-primary'],
-    geminiModels: ['gemini-3.6-flash', 'gemini-3-flash-preview'],
+    geminiModels: ['gemini-3.5-flash-lite', 'gemini-3-flash-preview'],
     openRouterKeys: ['or-primary'],
     openRouterModels: ['openrouter/free', 'openrouter/auto'],
     siteUrl: 'https://www.nexmess.shop',
@@ -84,16 +84,48 @@ describe('generateWithFallback', () => {
     })
 
     expect(result.provider).toBe('gemini')
-    expect(result.model).toBe('gemini-3.6-flash')
+    expect(result.model).toBe('gemini-3.5-flash-lite')
     expect(result.grounded).toBe(true)
     expect(result.rerouted).toBe(false)
     expect(result.text).toBe('Rice: ৳75/kg')
     expect(fetchMock).toHaveBeenCalledTimes(1)
 
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
-    expect(url).toContain('models/gemini-3.6-flash:generateContent')
+    expect(url).toContain('models/gemini-3.5-flash-lite:generateContent')
     expect((init.headers as Record<string, string>)['x-goog-api-key']).toBe('gemini-primary')
-    expect(JSON.parse(init.body as string).tools).toEqual([{ google_search: {} }])
+    const parsedBody = JSON.parse(init.body as string)
+    expect(parsedBody.tools).toEqual([{ google_search: {} }])
+    expect(parsedBody.generationConfig).toEqual({
+      maxOutputTokens: 1024,
+      thinkingConfig: { thinkingLevel: 'MINIMAL' },
+    })
+  })
+
+  it('uses thinkingBudget=0 when falling back to legacy Gemini 2.5 models', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({ error: { code: 404, message: 'Model not found' } }, 404)
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          candidates: [{ content: { parts: [{ text: '2.5 fallback worked' }] } }],
+        })
+      )
+
+    const result = await generateWithFallback({
+      config: makeConfig({ geminiModels: ['gemini-3.5-flash-lite', 'gemini-2.5-flash'] }),
+      systemPrompt: 'Sys',
+      turns: [{ role: 'user', text: 'Hi' }],
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    })
+
+    expect(result.model).toBe('gemini-2.5-flash')
+    const [, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit]
+    expect(JSON.parse(init.body as string).generationConfig).toEqual({
+      maxOutputTokens: 1024,
+      thinkingConfig: { thinkingBudget: 0 },
+    })
   })
 
   it('skips thought parts from Gemini 3 thinking responses', async () => {
@@ -222,6 +254,7 @@ describe('generateWithFallback', () => {
     expect((orInit.headers as Record<string, string>).Authorization).toBe('Bearer or-primary')
     const orBody = JSON.parse(orInit.body as string)
     expect(orBody.model).toBe('openrouter/free')
+    expect(orBody.max_tokens).toBe(2048)
     expect(orBody.messages[0].role).toBe('system')
     expect(orBody.messages[1]).toEqual({ role: 'assistant', content: 'Previous update' })
     expect(orBody.messages[2]).toEqual({ role: 'user', content: 'Onion price today?' })
@@ -302,7 +335,7 @@ describe('generateWithFallback', () => {
 
     await expect(
       generateWithFallback({
-        config: makeConfig({ geminiModels: ['gemini-3.6-flash'] }),
+        config: makeConfig({ geminiModels: ['gemini-3.5-flash-lite'] }),
         systemPrompt: 'Sys',
         turns: [{ role: 'user', text: 'Hi' }],
         fetchImpl: fetchMock as unknown as typeof fetch,
@@ -311,7 +344,7 @@ describe('generateWithFallback', () => {
 
     try {
       await generateWithFallback({
-        config: makeConfig({ geminiModels: ['gemini-3.6-flash'] }),
+        config: makeConfig({ geminiModels: ['gemini-3.5-flash-lite'] }),
         systemPrompt: 'Sys',
         turns: [{ role: 'user', text: 'Hi' }],
         fetchImpl: fetchMock as unknown as typeof fetch,

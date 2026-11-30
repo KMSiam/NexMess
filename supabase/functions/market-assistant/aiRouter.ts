@@ -42,15 +42,17 @@ export class AiRoutingError extends Error {
 }
 
 export const DEFAULT_GEMINI_MODELS = [
-  'gemini-3.6-flash',
-  'gemini-3-flash-preview',
   'gemini-3.5-flash-lite',
+  'gemini-3-flash-preview',
+  'gemini-3.6-flash',
   'gemini-2.5-flash',
 ] as const
 
 export const DEFAULT_OPENROUTER_MODELS = ['openrouter/free', 'openrouter/auto'] as const
 
 const DEFAULT_TIMEOUT_MS = 20_000
+const DEFAULT_GEMINI_MAX_OUTPUT_TOKENS = 1024
+const DEFAULT_OPENROUTER_MAX_TOKENS = 2048
 
 const GEMINI_UNGROUNDED_SYSTEM_SUFFIX =
   '\n\nADDITIONAL INFO:\nLive Google Search is currently unavailable or key quota/credits are depleted. Fall back to your general knowledge and estimate typical local prices for this region.'
@@ -262,6 +264,17 @@ async function executeProviderRequest(
   }
 }
 
+function buildGeminiGenerationConfig(model: string): Record<string, unknown> {
+  const thinkingConfig = model.startsWith('gemini-2.')
+    ? { thinkingBudget: 0 }
+    : { thinkingLevel: 'MINIMAL' }
+
+  return {
+    maxOutputTokens: DEFAULT_GEMINI_MAX_OUTPUT_TOKENS,
+    thinkingConfig,
+  }
+}
+
 async function callGeminiOnce(
   fetchImpl: typeof fetch,
   apiKey: string,
@@ -284,6 +297,7 @@ async function callGeminiOnce(
     systemInstruction: {
       parts: [{ text: effectiveSystemPrompt }],
     },
+    generationConfig: buildGeminiGenerationConfig(model),
   }
 
   if (grounded) {
@@ -329,6 +343,7 @@ async function callOpenRouterOnce(
       },
       body: JSON.stringify({
         model,
+        max_tokens: DEFAULT_OPENROUTER_MAX_TOKENS,
         messages: [
           { role: 'system', content: systemPrompt + OPENROUTER_SYSTEM_SUFFIX },
           ...turns.map((turn) => ({ role: turn.role, content: turn.text })),
