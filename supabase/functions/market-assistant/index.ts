@@ -20,6 +20,21 @@ import {
   searchMarketPrices,
   type SearchCacheStore,
 } from './marketSearch.ts'
+import {
+  compileMonthSnapshotText,
+  detectRequestedMonths,
+  formatArchivedReportSummary,
+  formatReadableDate,
+  formatWeeklyRoutineText,
+  getMonthBounds,
+  type DepositRow,
+  type ExpenseRow,
+  type FixedCostRow,
+  type MealRow,
+  type MessMemberInfo,
+  type MonthlyReportSummaryRow,
+  type RoutineRow,
+} from './messContext.ts'
 
 const ALLOWED_ORIGINS = new Set([
   'https://www.nexmess.shop',
@@ -231,7 +246,7 @@ Deno.serve(async (req) => {
     // Fetch Mess Location & Info
     const { data: mess, error: messErr } = await serviceSupabase
       .from('messes')
-      .select('name, location')
+      .select('name, location, rules_and_info, max_members')
       .eq('id', mess_id)
       .single()
 
@@ -274,92 +289,294 @@ Please ask your Mess Manager to configure the location in **Settings > Mess Deta
       fallbackDateStr = bstDate.toISOString().split('T')[0]
     }
     const targetDate = fallbackDateStr
+    const readableDate = formatReadableDate(targetDate)
+    const currentMonth = targetDate.substring(0, 7)
+    const { monthStart, monthEnd } = getMonthBounds(currentMonth)
 
+    const [yr, mo, dy] = targetDate.split('-').map(Number)
+    const utcDate = new Date(Date.UTC(yr, mo - 1, dy))
+    const mappedDow = (utcDate.getUTCDay() + 1) % 7 // JS: 0=Sun -> 0=Sat, 1=Sun...
 
-    // Today's Meals
-    const { data: meals } = await serviceSupabase
-      .from('meals')
-      .select('lunch, dinner, guest_lunch, guest_dinner')
-      .eq('mess_id', mess_id)
-      .eq('date', targetDate)
+    // Fetch Today's Meals + Current Month Snapshot + Weekly Routine + Schedules
+    const [
+      { data: monthMealsData },
+      { data: monthExpensesData },
+      { data: routinesData },
+      { data: schedulesData },
+      { data: membersData },
+      { data: monthDepositsData },
+      { data: monthFixedData },
+      { data: noticesData },
+      { data: emergencyContactsData },
+      { data: archivedReportsData },
+    ] = await Promise.all([
+      serviceSupabase
+        .from('meals')
+        .select('user_id, date, lunch, dinner, guest_lunch, guest_dinner')
+        .eq('mess_id', mess_id)
+        .gte('date', monthStart)
+        .lte('date', monthEnd),
+      serviceSupabase
+        .from('expenses')
+        .select('amount, category, description, date, expense_type')
+        .eq('mess_id', mess_id)
+        .gte('date', monthStart)
+        .lte('date', monthEnd)
+        .order('date', { ascending: false }),
+      serviceSupabase
+        .from('meal_routines')
+        .select('day_of_week, lunch, dinner')
+        .eq('mess_id', mess_id),
+      serviceSupabase
+        .from('market_schedules')
+        .select('assigned_date, profiles(username)')
+        .eq('mess_id', mess_id)
+        .gte('assigned_date', targetDate)
+        .order('assigned_date', { ascending: true })
+        .limit(10),
+      action === 'chat'
+        ? serviceSupabase
+            .from('mess_members')
+            .select('user_id, role, status, profiles(username)')
+            .eq('mess_id', mess_id)
+            .in('status', ['approved', 'left'])
+        : serviceSupabase
+            .from('mess_members')
+            .select('user_id, role, status')
+            .eq('mess_id', mess_id)
+            .eq('status', 'approved'),
+      action === 'chat'
+        ? serviceSupabase
+            .from('deposits')
+            .select('user_id, amount, verified, date')
+            .eq('mess_id', mess_id)
+            .gte('date', monthStart)
+            .lte('date', monthEnd)
+        : Promise.resolve({ data: [] }),
+      action === 'chat'
+        ? serviceSupabase
+            .from('fixed_costs')
+            .select('category, label, amount, is_paid')
+            .eq('mess_id', mess_id)
+            .eq('month', currentMonth)
+        : Promise.resolve({ data: [] }),
+      action === 'chat'
+        ? serviceSupabase
+            .from('notices')
+            .select('message, created_at')
+            .eq('mess_id', mess_id)
+            .eq('is_active', true)
+            .order('created_at', { ascending: false })
+            .limit(5)
+        : Promise.resolve({ data: [] }),
+      action === 'chat'
+        ? serviceSupabase
+            .from('emergency_contacts')
+            .select('name, phone')
+            .eq('mess_id', mess_id)
+            .limit(5)
+        : Promise.resolve({ data: [] }),
+      action === 'chat'
+        ? serviceSupabase
+            .from('monthly_reports')
+            .select('month, summary')
+            .eq('mess_id', mess_id)
+            .order('month', { ascending: false })
+            .limit(6)
+        : Promise.resolve({ data: [] }),
+    ])
+
+    const monthMeals = (monthMealsData ?? []) as MealRow[]
+    const monthExpenses = (monthExpensesData ?? []) as ExpenseRow[]
+    const routines = (routinesData ?? []) as RoutineRow[]
+    const schedules = schedulesData ?? []
 
     let activeLunchCount = 0
     let activeDinnerCount = 0
-    if (meals) {
-      meals.forEach((m) => {
+    for (const m of monthMeals) {
+      if (m.date === targetDate) {
         if (m.lunch) activeLunchCount += 1
         if (m.dinner) activeDinnerCount += 1
         activeLunchCount += m.guest_lunch || 0
         activeDinnerCount += m.guest_dinner || 0
-      })
+      }
     }
 
-    // Total approved members for per-capita context
-    const { count: totalMembers } = await serviceSupabase
-      .from('mess_members')
-      .select('*', { count: 'exact', head: true })
-      .eq('mess_id', mess_id)
-      .eq('status', 'approved')
+    const membersList: MessMemberInfo[] = (membersData ?? []).map((m: any) => ({
+      user_id: m.user_id,
+      username: m.profiles?.username || 'Member',
+      role: m.role || 'member',
+      status: m.status || 'approved',
+    }))
 
-    // Monthly spending total (current month)
-    const monthStart = targetDate.substring(0, 7) + '-01' // YYYY-MM-01
-    const { data: monthlyExpenses } = await serviceSupabase
-      .from('expenses')
-      .select('amount')
-      .eq('mess_id', mess_id)
-      .gte('date', monthStart)
-      .lte('date', targetDate)
+    const approvedMembers = membersList.filter((m) => m.status === 'approved')
+    const totalMembers = approvedMembers.length
+    const askingUserId = !isServiceRole ? user?.id ?? null : null
+    const callerInfo = askingUserId
+      ? membersList.find((m) => m.user_id === askingUserId)
+      : undefined
 
-    const monthlyTotal = monthlyExpenses?.reduce((sum, e) => sum + (e.amount || 0), 0) || 0
+    const monthlyTotal = monthExpenses
+      .filter((e) => e.date <= targetDate)
+      .reduce((sum, e) => sum + (e.amount || 0), 0)
 
-    // Fetch today's meal routine (cooking menu)
-    const [yr, mo, dy] = targetDate.split('-').map(Number)
-    const utcDate = new Date(Date.UTC(yr, mo - 1, dy))
-    const jsDay = utcDate.getUTCDay()
-    const mappedDow = (jsDay + 1) % 7 // JS: 0=Sun -> our mapping: 0=Sat, 1=Sun, 2=Mon...
-
-    const { data: routine } = await serviceSupabase
-      .from('meal_routines')
-      .select('lunch, dinner')
-      .eq('mess_id', mess_id)
-      .eq('day_of_week', mappedDow)
-      .maybeSingle()
-
-    const todayLunch = routine?.lunch || ''
-    const todayDinner = routine?.dinner || ''
+    const todayRoutine = routines.find((r) => r.day_of_week === mappedDow)
+    const todayLunch = todayRoutine?.lunch || ''
+    const todayDinner = todayRoutine?.dinner || ''
     const routineText =
       todayLunch || todayDinner
         ? `Lunch: ${todayLunch || 'Not set'} | Dinner: ${todayDinner || 'Not set'}`
         : 'No routine set for today.'
 
-    // Recent Expenses (last 15 for better budget pattern analysis)
-    const { data: expenses } = await serviceSupabase
-      .from('expenses')
-      .select('amount, category, description, date')
-      .eq('mess_id', mess_id)
-      .order('date', { ascending: false })
-      .limit(15)
-
-    // Bazaar Schedule (next 5 duties)
-    const { data: schedules } = await serviceSupabase
-      .from('market_schedules')
-      .select('assigned_date, profiles(username)')
-      .eq('mess_id', mess_id)
-      .gte('assigned_date', targetDate)
-      .order('assigned_date', { ascending: true })
-      .limit(5)
-
     const scheduleList =
       schedules
-        ?.map((s: any) => `${s.assigned_date}: ${s.profiles?.username || 'Unassigned'}`)
+        .slice(0, action === 'chat' ? 10 : 5)
+        .map((s: any) => `${s.assigned_date}: ${s.profiles?.username || 'Unassigned'}`)
         .join('\n') || 'No upcoming duties scheduled.'
 
     const expensesList =
-      expenses
-        ?.map(
-          (e) => `- ${e.date}: ${e.category || 'General'} - ${e.amount} (${e.description || ''})`
+      monthExpenses
+        .slice(0, 15)
+        .map(
+          (e) =>
+            `- ${e.date}: ${e.category || 'General'}${e.expense_type ? ` [${e.expense_type}]` : ''} - ${e.amount} (${e.description || ''})`
         )
-        .join('\n') || 'No recent expenses logged.'
+        .join('\n') || 'No recent expenses logged this month.'
+
+    // Build extended member read-only context for interactive chat
+    let memberReadOnlySection = ''
+    if (action === 'chat') {
+      const currentMonthSnapshot = compileMonthSnapshotText({
+        month: currentMonth,
+        members: membersList,
+        meals: monthMeals,
+        expenses: monthExpenses,
+        deposits: (monthDepositsData ?? []) as DepositRow[],
+        fixedCosts: (monthFixedData ?? []) as FixedCostRow[],
+        askingUserId,
+        includeFixedItems: true,
+      })
+
+      const weeklyRoutineText = formatWeeklyRoutineText(routines)
+      const archivedReports = (archivedReportsData ?? []) as MonthlyReportSummaryRow[]
+      const archivedMap = new Map<string, MonthlyReportSummaryRow>()
+      for (const rep of archivedReports) {
+        archivedMap.set(rep.month, rep)
+      }
+
+      const archivedSection =
+        archivedReports.length > 0
+          ? archivedReports.map((r) => formatArchivedReportSummary(r, askingUserId)).join('\n')
+          : 'No archived monthly reports yet.'
+
+      // Check if caller asked about any specific historical month (e.g., "june mase amr meal koyta hoysilo?")
+      const recentUserHistory = Array.isArray(history)
+        ? history
+            .filter((h) => h && !h.is_ai && typeof h.text === 'string')
+            .slice(-2)
+            .map((h) => h.text)
+            .join(' ')
+        : ''
+      const requestedMonths = detectRequestedMonths(
+        `${message || ''} ${recentUserHistory}`,
+        targetDate
+      )
+
+      const historicalDetails: string[] = []
+      if (requestedMonths.length > 0) {
+        const fetchedHist = await Promise.all(
+          requestedMonths.map(async (histMonth) => {
+            const archived = archivedMap.get(histMonth)
+            if (archived?.summary && Array.isArray(archived.summary.balances) && archived.summary.balances.length > 0) {
+              const s = archived.summary
+              const balLines = s.balances.map((b) => {
+                const youTag = b.user_id && b.user_id === askingUserId ? ' [YOU]' : ''
+                return `- ${b.username || 'Member'}${youTag}: Meals=${b.personal_meals ?? 0} | MealCost=${b.individual_cost ?? 0} | Deposited=${b.total_deposits ?? 0}`
+              })
+              return `Month ${histMonth} (Archived Report): TotalMeals=${s.totalMeals ?? 0} | Bazaar=${s.totalExpenses ?? 0} | MealRate=${s.mealRate ?? 0} | Fixed=${s.totalFixed ?? 0} | Deposits=${s.totalDeposits ?? 0}\n${balLines.join('\n')}`
+            }
+
+            const { monthStart: hStart, monthEnd: hEnd } = getMonthBounds(histMonth)
+            const [
+              { data: hMeals },
+              { data: hExpenses },
+              { data: hDeposits },
+              { data: hFixed },
+            ] = await Promise.all([
+              serviceSupabase
+                .from('meals')
+                .select('user_id, date, lunch, dinner, guest_lunch, guest_dinner')
+                .eq('mess_id', mess_id)
+                .gte('date', hStart)
+                .lte('date', hEnd),
+              serviceSupabase
+                .from('expenses')
+                .select('amount, category, description, date, expense_type')
+                .eq('mess_id', mess_id)
+                .gte('date', hStart)
+                .lte('date', hEnd),
+              serviceSupabase
+                .from('deposits')
+                .select('user_id, amount, verified, date')
+                .eq('mess_id', mess_id)
+                .gte('date', hStart)
+                .lte('date', hEnd),
+              serviceSupabase
+                .from('fixed_costs')
+                .select('category, label, amount, is_paid')
+                .eq('mess_id', mess_id)
+                .eq('month', histMonth),
+            ])
+
+            return compileMonthSnapshotText({
+              month: histMonth,
+              members: membersList,
+              meals: (hMeals ?? []) as MealRow[],
+              expenses: (hExpenses ?? []) as ExpenseRow[],
+              deposits: (hDeposits ?? []) as DepositRow[],
+              fixedCosts: (hFixed ?? []) as FixedCostRow[],
+              askingUserId,
+              includeFixedItems: true,
+            })
+          })
+        )
+        historicalDetails.push(...fetchedHist)
+      }
+
+      const noticesText =
+        noticesData && noticesData.length > 0
+          ? noticesData.map((n: any) => `- ${String(n.message || '').slice(0, 200)}`).join('\n')
+          : 'No active notices.'
+
+      const contactsText =
+        emergencyContactsData && emergencyContactsData.length > 0
+          ? emergencyContactsData.map((c: any) => `${c.name}: ${c.phone}`).join(' | ')
+          : 'None listed.'
+
+      const rulesText = mess.rules_and_info?.trim()
+        ? mess.rules_and_info.trim().slice(0, 600)
+        : 'None set.'
+
+      memberReadOnlySection = `
+👤 ASKING MEMBER: ${callerInfo ? `"${callerInfo.username}" (role: ${callerInfo.role})` : 'Mess Member'}
+(When they ask "I", "my", "amr", or "আমার", answer for the member marked [YOU].)
+
+📊 CURRENT MONTH SNAPSHOT (${currentMonth}):
+${currentMonthSnapshot}
+
+🗓️ WEEKLY MEAL ROUTINE:
+${weeklyRoutineText}
+
+📚 ARCHIVED MONTHLY REPORTS:
+${archivedSection}
+${historicalDetails.length > 0 ? `\n🔍 REQUESTED MONTH DETAILS:\n${historicalDetails.join('\n\n')}\n` : ''}
+📌 ACTIVE NOTICES:
+${noticesText}
+
+📜 MESS RULES & INFO: ${rulesText}
+📞 EMERGENCY CONTACTS: ${contactsText}
+`
+    }
 
     const searchConfig = buildSearchConfigFromEnv((name) => Deno.env.get(name))
     const searchCacheStore: SearchCacheStore = {
@@ -419,17 +636,18 @@ Please ask your Mess Manager to configure the location in **Settings > Mess Deta
 
     // Construct Context details for AI System prompt
     const messContextPrompt = `
-You are "NexMessAI" — the smart bazaar assistant for mess "${mess.name}" at "${location}".
-Date: ${targetDate} | Members: ${totalMembers || '?'} | Monthly Spend So Far: ${monthlyTotal}
+You are "NexMessAI" — the smart bazaar and read-only mess assistant for mess "${mess.name}" at "${location}".
+Today's Date: ${readableDate} (${targetDate}) | Active Members: ${totalMembers || '?'} | Monthly Spend So Far: ${monthlyTotal}
 
 📋 TODAY'S MENU: ${routineText}
-🍽️ MEALS: Lunch ${activeLunchCount} pax | Dinner ${activeDinnerCount} pax
+🍽️ TODAY'S MEALS: Lunch ${activeLunchCount} pax | Dinner ${activeDinnerCount} pax
 
 📅 BAZAAR SCHEDULE:
 ${scheduleList}
 
-💸 RECENT EXPENSES:
+💸 RECENT EXPENSES (${currentMonth}):
 ${expensesList}
+${memberReadOnlySection}
 ${liveSearchSection}
 ═══ RESPONSE STYLE RULES (CRITICAL) ═══
 • Be SHORT & PUNCHY. Members should read your answer in under 30 seconds.
@@ -440,32 +658,36 @@ ${liveSearchSection}
 • End with a one-line "💡 Tip:" when useful.
 
 ═══ OPERATIONAL RULES ═══
-1. READ-ONLY advisor. Cannot edit data. Guide members to the correct app page instead.
-2. ${
+1. READ-ONLY assistant. You have member-level read-only access to the mess data above, and NEVER modify records. Guide members to the right app page if they need edits.
+2. Answer mess questions (meals, personal meal counts, deposits, fixed costs, meal rate, balances, routines, bazaar duties, notices, rules, past months) using ONLY the exact numbers from the Mess Snapshot above. If a month shows 0 records, state that clearly without guessing.
+3. ${
       searchResult.ok
-        ? `Prioritize the LIVE WEB MARKET PRICES above and recent mess expenses for "${location}".`
+        ? `Prioritize LIVE WEB MARKET PRICES above and recent mess expenses for "${location}". Whenever you cite market prices, news, or reports from LIVE WEB MARKET PRICES, add a short **🔗 Sources:** section with clickable Markdown links \`[Title](url)\` using ONLY exact URLs from LIVE WEB MARKET PRICES above (never invent URLs).`
         : `Use live search grounding if available, otherwise combine recent mess expenses with typical local market prices at "${location}".`
     }
-3. Currency: Use local format (e.g., ৳ for Bangladesh, ₹ for India, $ for US).
-4. Quantity estimation guide: ~100g rice/person, ~120-150g protein/person, ~80g vegetables/person, ~15ml oil/person.
-5. For shopping lists, prioritize today's menu ingredients (Lunch: "${todayLunch || 'TBD'}", Dinner: "${todayDinner || 'TBD'}") for ${activeLunchCount} lunch + ${activeDinnerCount} dinner pax.
-6. If monthly spending looks high, add a brief ⚠️ budget warning.
+4. Always state the date (**${readableDate}**) clearly on daily price updates or daily briefings.
+5. Currency: Use local format (e.g., ৳ for Bangladesh, ₹ for India, $ for US).
+6. Quantity estimation guide: ~100g rice/person, ~120-150g protein/person, ~80g vegetables/person, ~15ml oil/person.
+7. For shopping lists, prioritize today's menu ingredients (Lunch: "${todayLunch || 'TBD'}", Dinner: "${todayDinner || 'TBD'}") for ${activeLunchCount} lunch + ${activeDinnerCount} dinner pax.
+8. If monthly spending looks high, add a brief ⚠️ budget warning.
 `
 
     // Construct normalized conversation turns for multi-provider routing
     const turns: ChatMessageTurn[] = []
 
     if (action === 'generate_daily_update') {
-      // Prompt for daily update — short, structured bulletin
+      // Prompt for daily update — short, structured bulletin with explicit date and sources
       turns.push({
         role: 'user',
-        text: `Daily bazaar briefing for ${location}. Keep it SHORT (under 200 words).
+        text: `Daily bazaar briefing for ${location} on ${readableDate} (${targetDate}). Keep it SHORT (under 220 words).
 
-Format exactly like this:
+Format cleanly like this:
+📅 **Daily Bazaar Update — ${readableDate}** (${location})
 🍳 **Today's Menu** — one line for lunch & dinner
 📊 **Price Check** — table of key ingredients for today's recipes + staples (rice, oil, onion). Use | Item | ৳/kg | columns.
 🛒 **Shopping List** — quantities needed for ${activeLunchCount} lunch + ${activeDinnerCount} dinner pax, with estimated total cost.
 💡 **Tip** — one money-saving tip for today.
+${searchResult.ok ? '🔗 **Sources** — clickable Markdown links `[Title](url)` for the live prices cited.' : ''}
 
 No intros, no filler. Straight to the data.`,
       })

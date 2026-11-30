@@ -1,8 +1,9 @@
 /**
  * Lightweight markdown renderer for NexMessAI chat bubbles.
- * Handles: bold, headers, tables, bullet lists, blockquotes/notices, and inline code.
+ * Handles: bold, italic, links, headers, tables, bullet lists, blockquotes/notices, and inline code.
  * No external dependencies — keeps the bundle lean.
  */
+import { isSafeHttpUrl } from '../lib/utils'
 
 interface MarkdownRendererProps {
   text: string
@@ -149,7 +150,8 @@ function parseTable(lines: string[]): Block | null {
 
 function renderInline(text: string): React.ReactNode[] {
   const parts: React.ReactNode[] = []
-  const regex = /(\*\*(.+?)\*\*)|(`(.+?)`)|(\*(.+?)\*)/g
+  const regex =
+    /(\[([^\]]+)\]\((https?:\/\/[^\s)]+)\))|(\*\*(.+?)\*\*)|(`(.+?)`)|(\*(.+?)\*)|(https?:\/\/[^\s<>()]+)/g
   let lastIdx = 0
   let match
 
@@ -159,26 +161,63 @@ function renderInline(text: string): React.ReactNode[] {
     }
 
     if (match[1]) {
+      const label = match[2]
+      const rawUrl = match[3]
+      if (isSafeHttpUrl(rawUrl)) {
+        parts.push(
+          <a
+            key={match.index}
+            href={rawUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-nex-primary font-medium break-all underline-offset-2 hover:underline dark:text-emerald-400"
+          >
+            {label}
+          </a>
+        )
+      } else {
+        parts.push(label)
+      }
+    } else if (match[4]) {
       parts.push(
         <strong key={match.index} className="text-nex-text font-semibold">
-          {match[2]}
+          {match[5]}
         </strong>
       )
-    } else if (match[3]) {
+    } else if (match[6]) {
       parts.push(
         <code
           key={match.index}
           className="bg-nex-elevated text-nex-text rounded px-1.5 py-0.5 font-mono text-[11px]"
         >
-          {match[4]}
+          {match[7]}
         </code>
       )
-    } else if (match[5]) {
+    } else if (match[8]) {
       parts.push(
         <em key={match.index} className="italic">
-          {match[6]}
+          {match[9]}
         </em>
       )
+    } else if (match[10]) {
+      const stripped = match[10].replace(/[.,;:!?]+$/, '')
+      const trailing = match[10].slice(stripped.length)
+      if (isSafeHttpUrl(stripped)) {
+        parts.push(
+          <a
+            key={match.index}
+            href={stripped}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-nex-primary font-medium break-all underline-offset-2 hover:underline dark:text-emerald-400"
+          >
+            {stripped}
+          </a>
+        )
+        if (trailing) parts.push(trailing)
+      } else {
+        parts.push(match[10])
+      }
     }
 
     lastIdx = match.index + match[0].length

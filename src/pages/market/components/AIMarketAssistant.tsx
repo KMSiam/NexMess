@@ -241,8 +241,16 @@ export default function AIMarketAssistant() {
   ]
 
   const capabilities = isBangla
-    ? ['এলাকাভিত্তিক বাজার দর ও সাশ্রয়', 'পরিমাণসহ বাজারের ফর্দ', 'বাজেট বিশ্লেষণ ও টিপস']
-    : ['Local grocery prices & deals', 'Shopping lists with quantities', 'Budget analysis & savings tips']
+    ? [
+        'এলাকাভিত্তিক বাজার দর ও রেফারেন্স',
+        'পরিমাণসহ বাজারের ফর্দ',
+        'মেসের মিল, বাজেট ও রুটিন তথ্য',
+      ]
+    : [
+        'Live local prices with sources',
+        'Shopping lists with quantities',
+        'Mess meals, budget & routine Q&A',
+      ]
 
   if (!currentMess) return null
 

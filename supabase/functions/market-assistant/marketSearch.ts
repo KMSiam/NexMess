@@ -47,7 +47,7 @@ export type MarketSearchResult =
 
 const DEFAULT_CACHE_TTL_MS = 6 * 60 * 60 * 1000 // 6 hours
 const DEFAULT_SEARCH_TIMEOUT_MS = 8_000
-const MAX_SNIPPET_TOTAL_CHARS = 1800
+const MAX_SNIPPET_TOTAL_CHARS = 2200
 
 const memoryCache = new Map<string, CachedSearchEntry>()
 
@@ -75,7 +75,7 @@ export function buildSearchConfigFromEnv(
 }
 
 const PRICE_OR_BAZAAR_PATTERN =
-  /\b(price|prices|cost|rate|rates|market|grocery|groceries|shopping|list|deal|deals|cheap|cheapest|buy|rice|chicken|broiler|egg|eggs|fish|beef|mutton|meat|oil|soybean|onion|potato|garlic|ginger|lentil|dal|vegetable|vegetables|tomato|chili|spice|spices|flour|milk|sugar|salt|tea|fruit|fruits|estimate|report)\b|\bbazar\b|\bbazaar\b(?!\s+(?:duty|schedule|roster|budget))|দাম|দর|বাজার দর|ফর্দ|কেনা|সস্তা|চাল|মুরগি|ডিম|মাছ|গরু|মাংস|তেল|পেঁয়াজ|পেঁয়াজ|আলু|সবজি|ডাল|রসুন|আদা|টমেটো|রেট|dam|dim|murgi|chal|tel|sobji|mach|peyaj|alu|goru/i
+  /\b(price|prices|cost|rate|rates|market|grocery|groceries|shopping|list|deal|deals|cheap|cheapest|buy|news|update|updates|headline|latest|rice|chicken|broiler|egg|eggs|fish|beef|mutton|meat|oil|soybean|onion|potato|garlic|ginger|lentil|dal|vegetable|vegetables|tomato|chili|spice|spices|flour|milk|sugar|salt|tea|fruit|fruits|estimate|report)\b|\bbazar\b|\bbazaar\b(?!\s+(?:duty|schedule|roster|budget))|দাম|দর|বাজার দর|ফর্দ|কেনা|সস্তা|খবর|সংবাদ|আপডেট|চাল|মুরগি|ডিম|মাছ|গরু|মাংস|তেল|পেঁয়াজ|পেঁয়াজ|আলু|সবজি|ডাল|রসুন|আদা|টমেটো|রেট|dam|dim|murgi|chal|tel|sobji|mach|peyaj|alu|goru/i
 
 const INTERNAL_MESS_ONLY_PATTERN =
   /\b(meal|meals|koyta|koita|hoysilo|hoise|bazaar\s+(?:duty|schedule|roster|budget)|schedule|roster|deposit|balance|fixed\s+cost|spending|spent|expense|expenses|member|members|notice|routine)\b|আমার মিল|মিল সংখ্যা|মোট মিল|জমা|ব্যালেন্স|খরচ|ডিউটি|সদস্য/i
@@ -130,7 +130,7 @@ export function buildMarketSearchPlan(params: {
   ) {
     return {
       area,
-      cacheKey: `v1:${normArea}:${params.targetDate}:daily_staples`,
+      cacheKey: `v2:${normArea}:${params.targetDate}:daily_staples`,
       query: `today retail grocery market price rice chicken egg onion potato cooking oil in ${area} ${year}`,
     }
   }
@@ -138,7 +138,7 @@ export function buildMarketSearchPlan(params: {
   if (/best deals|cheapest|সবচেয়ে কম|দাম কম/i.test(lower)) {
     return {
       area,
-      cacheKey: `v1:${normArea}:${params.targetDate}:deals`,
+      cacheKey: `v2:${normArea}:${params.targetDate}:deals`,
       query: `cheapest grocery bazaar price egg broiler chicken vegetables today in ${area} ${year}`,
     }
   }
@@ -152,7 +152,7 @@ export function buildMarketSearchPlan(params: {
   const topicKey = normalizedTopic.replace(/\s+/g, '_').slice(0, 48) || 'general'
   return {
     area,
-    cacheKey: `v1:${normArea}:${params.targetDate}:q_${topicKey}`,
+    cacheKey: `v2:${normArea}:${params.targetDate}:q_${topicKey}`,
     query: `today retail grocery market price ${normalizedTopic} in ${area} ${year}`.trim(),
   }
 }
@@ -164,9 +164,8 @@ function truncateContext(lines: string[]): string {
     const clean = line.replace(/\s+/g, ' ').trim()
     if (!clean) continue
     if (total + clean.length + 1 > MAX_SNIPPET_TOTAL_CHARS) {
-      const remaining = MAX_SNIPPET_TOTAL_CHARS - total - 4
-      if (remaining > 40) {
-        output.push(clean.slice(0, remaining) + '...')
+      if (output.length === 0) {
+        output.push(clean.slice(0, MAX_SNIPPET_TOTAL_CHARS - 3) + '...')
       }
       break
     }
@@ -206,6 +205,23 @@ async function fetchJsonWithTimeout(
   }
 }
 
+function sanitizeHttpUrl(raw?: string): string {
+  if (!raw || typeof raw !== 'string') return ''
+  try {
+    const parsed = new URL(raw.trim())
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return ''
+    return parsed.toString()
+  } catch {
+    return ''
+  }
+}
+
+function formatSourceLabel(title: string, rawUrl?: string): string {
+  const cleanTitle = title.replace(/[\[\]]/g, '').trim() || 'Market source'
+  const safeUrl = sanitizeHttpUrl(rawUrl)
+  return safeUrl ? `[${cleanTitle}](${safeUrl})` : cleanTitle
+}
+
 function formatExaResults(payload: unknown): string {
   const results = (
     payload as {
@@ -228,11 +244,12 @@ function formatExaResults(payload: unknown): string {
       Array.isArray(item.highlights) && item.highlights.length > 0
         ? item.highlights.join(' | ')
         : item.text || ''
-    const snippet = snippetSource.replace(/\s+/g, ' ').trim().slice(0, 360)
+    const snippet = snippetSource.replace(/\s+/g, ' ').trim().slice(0, 340)
     if (!title && !snippet) continue
 
     const dateTag = item.publishedDate ? ` (${item.publishedDate.slice(0, 10)})` : ''
-    lines.push(`- ${title || 'Market listing'}${dateTag}: ${snippet}`)
+    const sourceLabel = formatSourceLabel(title || 'Market listing', item.url)
+    lines.push(`- ${sourceLabel}${dateTag}: ${snippet}`)
   }
 
   return truncateContext(lines)
@@ -241,19 +258,20 @@ function formatExaResults(payload: unknown): string {
 function formatTavilyResults(payload: unknown): string {
   const typed = payload as {
     answer?: string
-    results?: Array<{ title?: string; content?: string }>
+    results?: Array<{ title?: string; url?: string; content?: string }>
   } | null
 
   const lines: string[] = []
   if (typed?.answer && typeof typed.answer === 'string') {
-    lines.push(`- Summary: ${typed.answer.trim().slice(0, 420)}`)
+    lines.push(`- Summary: ${typed.answer.trim().slice(0, 380)}`)
   }
   if (Array.isArray(typed?.results)) {
     for (const item of typed.results.slice(0, 4)) {
       const title = (item.title || '').trim()
-      const content = (item.content || '').replace(/\s+/g, ' ').trim().slice(0, 300)
+      const content = (item.content || '').replace(/\s+/g, ' ').trim().slice(0, 280)
       if (!title && !content) continue
-      lines.push(`- ${title || 'Source'}: ${content}`)
+      const sourceLabel = formatSourceLabel(title || 'Source', item.url)
+      lines.push(`- ${sourceLabel}: ${content}`)
     }
   }
 

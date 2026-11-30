@@ -84,8 +84,14 @@ describe('searchMarketPrices fallback and caching', () => {
         results: [
           {
             title: 'Dhaka Daily Bazaar Rate',
+            url: 'https://news.example.com/dhaka-bazaar',
             publishedDate: '2026-11-30T06:00:00Z',
             highlights: ['Broiler chicken ৳185/kg, Farm eggs ৳140/dozen, Local onion ৳65/kg'],
+          },
+          {
+            title: 'Unsafe Source',
+            url: 'javascript:alert(1)',
+            highlights: ['Rice ৳72/kg'],
           },
         ],
       })
@@ -105,7 +111,9 @@ describe('searchMarketPrices fallback and caching', () => {
     if (first.ok) {
       expect(first.provider).toBe('exa')
       expect(first.cached).toBe(false)
+      expect(first.context).toContain('[Dhaka Daily Bazaar Rate](https://news.example.com/dhaka-bazaar)')
       expect(first.context).toContain('Broiler chicken ৳185/kg')
+      expect(first.context).not.toContain('javascript:')
     }
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(stored.size).toBe(1)
@@ -187,7 +195,13 @@ describe('searchMarketPrices fallback and caching', () => {
       .mockResolvedValueOnce(
         jsonResponse({
           answer: 'Soybean oil ৳175/L in Dhaka today',
-          results: [{ title: 'Dhaka Market', content: 'Onion ৳60/kg' }],
+          results: [
+            {
+              title: 'Dhaka Market',
+              url: 'https://market.example.org/oil',
+              content: 'Onion ৳60/kg',
+            },
+          ],
         })
       )
 
@@ -204,6 +218,7 @@ describe('searchMarketPrices fallback and caching', () => {
     if (result.ok) {
       expect(result.provider).toBe('tavily')
       expect(result.context).toContain('Soybean oil ৳175/L')
+      expect(result.context).toContain('[Dhaka Market](https://market.example.org/oil)')
     }
     expect(fetchMock).toHaveBeenCalledTimes(3)
   })
