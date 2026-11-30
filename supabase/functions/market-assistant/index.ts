@@ -575,6 +575,13 @@ ${noticesText}
 
 📜 MESS RULES & INFO: ${rulesText}
 📞 EMERGENCY CONTACTS: ${contactsText}
+
+👨‍💻 PLATFORM DEVELOPER (NexMess Creator):
+- Name: K.M. Siam
+- Bio: Student of Computer Science and Engineering (CSE) at Southeast University
+- Contact Email: k.m.siam2019@gmail.com (Platform Support: support@nexmess.shop)
+- GitHub: https://github.com/KMSiam
+- LinkedIn: https://www.linkedin.com/in/km-siam
 `
     }
 
@@ -666,10 +673,11 @@ ${liveSearchSection}
         : `Use live search grounding if available, otherwise combine recent mess expenses with typical local market prices at "${location}".`
     }
 4. Always state the date (**${readableDate}**) clearly on daily price updates or daily briefings.
-5. Currency: Use local format (e.g., ৳ for Bangladesh, ₹ for India, $ for US).
-6. Quantity estimation guide: ~100g rice/person, ~120-150g protein/person, ~80g vegetables/person, ~15ml oil/person.
-7. For shopping lists, prioritize today's menu ingredients (Lunch: "${todayLunch || 'TBD'}", Dinner: "${todayDinner || 'TBD'}") for ${activeLunchCount} lunch + ${activeDinnerCount} dinner pax.
-8. If monthly spending looks high, add a brief ⚠️ budget warning.
+5. If anyone asks who developed, created, built, or maintains this website/platform (NexMess or NexMessAI), share the exact Platform Developer details above (Full Name: K.M. Siam, Bio: Student of Computer Science and Engineering at Southeast University, Contact Email: k.m.siam2019@gmail.com, clickable [GitHub](https://github.com/KMSiam), and clickable [LinkedIn](https://www.linkedin.com/in/km-siam)).
+6. Currency: Use local format (e.g., ৳ for Bangladesh, ₹ for India, $ for US).
+7. Quantity estimation guide: ~100g rice/person, ~120-150g protein/person, ~80g vegetables/person, ~15ml oil/person.
+8. For shopping lists, prioritize today's menu ingredients (Lunch: "${todayLunch || 'TBD'}", Dinner: "${todayDinner || 'TBD'}") for ${activeLunchCount} lunch + ${activeDinnerCount} dinner pax.
+9. If monthly spending looks high, add a brief ⚠️ budget warning.
 `
 
     // Construct normalized conversation turns for multi-provider routing

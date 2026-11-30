@@ -23,25 +23,29 @@ describe('MarkdownRenderer', () => {
     document.body.innerHTML = ''
   })
 
-  it('renders clickable safe markdown and bare HTTP links with rel=noopener noreferrer', () => {
+  it('renders clickable safe markdown, mailto, and bare HTTP links', () => {
     act(() => {
       root.render(
         <MarkdownRenderer
           text={
-            '🔗 **Sources:** [TCB Daily Report](https://tcb.gov.bd/prices) and https://example.com/bazaar.'
+            '🔗 **Sources:** [TCB Daily Report](https://tcb.gov.bd/prices), [Email](mailto:k.m.siam2019@gmail.com), and https://example.com/bazaar.'
           }
         />
       )
     })
 
     const links = Array.from(container.querySelectorAll('a'))
-    expect(links).toHaveLength(2)
+    expect(links).toHaveLength(3)
     expect(links[0].textContent).toBe('TCB Daily Report')
     expect(links[0].getAttribute('href')).toBe('https://tcb.gov.bd/prices')
     expect(links[0].getAttribute('target')).toBe('_blank')
     expect(links[0].getAttribute('rel')).toBe('noopener noreferrer')
 
-    expect(links[1].getAttribute('href')).toBe('https://example.com/bazaar')
+    expect(links[1].textContent).toBe('Email')
+    expect(links[1].getAttribute('href')).toBe('mailto:k.m.siam2019@gmail.com')
+    expect(links[1].getAttribute('target')).toBeNull()
+
+    expect(links[2].getAttribute('href')).toBe('https://example.com/bazaar')
   })
 
   it('does not render unsafe javascript: or data: links as anchors', () => {

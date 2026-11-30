@@ -148,10 +148,14 @@ function parseTable(lines: string[]): Block | null {
 
 // ─── Inline Rendering ───────────────────────────────────
 
+function isSafeMailtoUrl(url: string): boolean {
+  return /^mailto:[^\s<>@"']+@[^\s<>@"']+\.[^\s<>@"']+$/i.test(url.trim())
+}
+
 function renderInline(text: string): React.ReactNode[] {
   const parts: React.ReactNode[] = []
   const regex =
-    /(\[([^\]]+)\]\((https?:\/\/[^\s)]+)\))|(\*\*(.+?)\*\*)|(`(.+?)`)|(\*(.+?)\*)|(https?:\/\/[^\s<>()]+)/g
+    /(\[([^\]]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\))|(\*\*(.+?)\*\*)|(`(.+?)`)|(\*(.+?)\*)|(https?:\/\/[^\s<>()]+)/g
   let lastIdx = 0
   let match
 
@@ -163,13 +167,14 @@ function renderInline(text: string): React.ReactNode[] {
     if (match[1]) {
       const label = match[2]
       const rawUrl = match[3]
-      if (isSafeHttpUrl(rawUrl)) {
+      const isMailto = isSafeMailtoUrl(rawUrl)
+      if (isSafeHttpUrl(rawUrl) || isMailto) {
         parts.push(
           <a
             key={match.index}
             href={rawUrl}
-            target="_blank"
-            rel="noopener noreferrer"
+            target={isMailto ? undefined : '_blank'}
+            rel={isMailto ? undefined : 'noopener noreferrer'}
             className="text-nex-primary font-medium break-all underline-offset-2 hover:underline dark:text-emerald-400"
           >
             {label}

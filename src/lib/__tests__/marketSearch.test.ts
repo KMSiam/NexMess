@@ -37,6 +37,8 @@ describe('marketSearch helpers', () => {
     expect(needsMarketSearch('chat', 'june mase amr meal koyta hoysilo?')).toBe(false)
     expect(needsMarketSearch('chat', 'Who is on bazaar duty tomorrow?')).toBe(false)
     expect(needsMarketSearch('chat', 'What is our monthly spending balance?')).toBe(false)
+    expect(needsMarketSearch('chat', 'Who developed this website?')).toBe(false)
+    expect(needsMarketSearch('chat', 'এই প্ল্যাটফর্মটি কে বানিয়েছে?')).toBe(false)
 
     expect(needsMarketSearch('generate_daily_update')).toBe(true)
     expect(needsMarketSearch('chat', 'Please generate a new daily price report')).toBe(true)

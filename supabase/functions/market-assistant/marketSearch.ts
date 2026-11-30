@@ -78,7 +78,7 @@ const PRICE_OR_BAZAAR_PATTERN =
   /\b(price|prices|cost|rate|rates|market|grocery|groceries|shopping|list|deal|deals|cheap|cheapest|buy|news|update|updates|headline|latest|rice|chicken|broiler|egg|eggs|fish|beef|mutton|meat|oil|soybean|onion|potato|garlic|ginger|lentil|dal|vegetable|vegetables|tomato|chili|spice|spices|flour|milk|sugar|salt|tea|fruit|fruits|estimate|report)\b|\bbazar\b|\bbazaar\b(?!\s+(?:duty|schedule|roster|budget))|দাম|দর|বাজার দর|ফর্দ|কেনা|সস্তা|খবর|সংবাদ|আপডেট|চাল|মুরগি|ডিম|মাছ|গরু|মাংস|তেল|পেঁয়াজ|পেঁয়াজ|আলু|সবজি|ডাল|রসুন|আদা|টমেটো|রেট|dam|dim|murgi|chal|tel|sobji|mach|peyaj|alu|goru/i
 
 const INTERNAL_MESS_ONLY_PATTERN =
-  /\b(meal|meals|koyta|koita|hoysilo|hoise|bazaar\s+(?:duty|schedule|roster|budget)|schedule|roster|deposit|balance|fixed\s+cost|spending|spent|expense|expenses|member|members|notice|routine)\b|আমার মিল|মিল সংখ্যা|মোট মিল|জমা|ব্যালেন্স|খরচ|ডিউটি|সদস্য/i
+  /\b(meal|meals|koyta|koita|hoysilo|hoise|bazaar\s+(?:duty|schedule|roster|budget)|schedule|roster|deposit|balance|fixed\s+cost|spending|spent|expense|expenses|member|members|notice|routine|developer|creator|founder|author|made\s+this|built\s+this|developed\s+this|created\s+this|who\s+are\s+you|about\s+nexmess|github|linkedin|portfolio)\b|আমার মিল|মিল সংখ্যা|মোট মিল|জমা|ব্যালেন্স|খরচ|ডিউটি|সদস্য|কে\s*বানিয়েছে|কে\s*তৈরি|ডেভেলপার|নির্মাতা/i
 
 /**
  * Determines whether a request needs external web search (saving search credits on internal mess stats).
