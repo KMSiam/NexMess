@@ -20,18 +20,24 @@ export default function EmergencyContacts({
   const [showForm, setShowForm] = useState(false)
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
+  const [submitting, setSubmitting] = useState(false)
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    if (!name.trim() || !phone.trim()) return
-    await onAdd(name.trim(), phone.trim())
-    setShowForm(false)
-    setName('')
-    setPhone('')
+    if (!name.trim() || !phone.trim() || submitting) return
+    setSubmitting(true)
+    try {
+      await onAdd(name.trim(), phone.trim())
+      setShowForm(false)
+      setName('')
+      setPhone('')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
-    <div className="nex-card border-t-nex-danger border-t-4 p-5">
+    <div className="nex-card border-nex-danger/25 p-5">
       <div className="mb-4 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <ShieldAlert className="text-nex-danger h-5 w-5" />
@@ -59,18 +65,24 @@ export default function EmergencyContacts({
             placeholder={t('dashboard.contactName')}
             value={name}
             onChange={(e) => setName(e.target.value)}
+            disabled={submitting}
             required
-            className="nex-input flex-1 py-1.5 text-sm"
+            className="nex-input flex-1 py-1.5 text-sm disabled:opacity-50"
           />
           <input
             type="tel"
             placeholder={t('dashboard.contactPhone')}
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
+            disabled={submitting}
             required
-            className="nex-input flex-1 py-1.5 text-sm"
+            className="nex-input flex-1 py-1.5 text-sm disabled:opacity-50"
           />
-          <button type="submit" className="nex-btn-primary px-4 py-1.5 text-sm whitespace-nowrap">
+          <button
+            type="submit"
+            disabled={submitting}
+            className="nex-btn-primary px-4 py-1.5 text-sm whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50"
+          >
             {t('common.save')}
           </button>
         </form>

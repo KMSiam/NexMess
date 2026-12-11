@@ -1,7 +1,10 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { supabase } from '../lib/supabase'
+import { sanitizeAppError } from '../lib/errorHandler'
 import { Mess, MessMember } from '../types/database'
+
+let membersRequestSeq = 0
 
 export interface MessInvitePreview {
   id: string
@@ -43,11 +46,16 @@ export const useMessStore = create<MessState>()(
       fetchUserMesses: async (userId: string) => {
         set({ loading: true })
         try {
-          const { data: memberships } = await supabase
+          const { data: memberships, error } = await supabase
             .from('mess_members')
             .select('mess_id, status, role, messes(*)')
             .eq('user_id', userId)
             .in('status', ['approved', 'pending'])
+
+          if (error) {
+            console.error('[messStore] fetchUserMesses failed:', sanitizeAppError(error, 'Failed to load messes'))
+            return
+          }
 
           if (memberships) {
             const approved = memberships.filter((m: any) => m.status === 'approved')
@@ -81,17 +89,24 @@ export const useMessStore = create<MessState>()(
       },
 
       setCurrentMess: (mess) => {
+        membersRequestSeq += 1
         set({ currentMess: mess, members: [] })
         void get().fetchMembers(mess.id)
       },
 
       fetchMembers: async (messId) => {
-        const { data } = await supabase
+        const reqId = ++membersRequestSeq
+        const { data, error } = await supabase
           .from('mess_members')
           .select('*, profiles(*)')
           .eq('mess_id', messId)
           .order('joined_at', { ascending: true })
 
+        if (error) {
+          console.error('[messStore] fetchMembers failed:', sanitizeAppError(error, 'Failed to load members'))
+          return
+        }
+        if (reqId !== membersRequestSeq || get().currentMess?.id !== messId) return
         if (data) {
           set({ members: data as MessMember[] })
         }
@@ -105,17 +120,30 @@ export const useMessStore = create<MessState>()(
           .select()
           .single()
 
-        if (error || !mess) return null
+        if (error) {
+          throw new Error(sanitizeAppError(error, 'Failed to create mess'))
+        }
+        if (!mess) return null
 
-        await supabase.from('mess_members').insert({
+        const { error: memberError } = await supabase.from('mess_members').insert({
           mess_id: mess.id,
           user_id: userId,
           status: 'approved',
           role: 'manager',
         })
 
+        if (memberError) {
+          const { error: rollbackError } = await supabase.from('messes').delete().eq('id', mess.id)
+          if (rollbackError) {
+            console.error('[messStore] Failed to rollback orphaned mess:', sanitizeAppError(rollbackError))
+          }
+          throw new Error(sanitizeAppError(memberError, 'Failed to create mess'))
+        }
+
+        membersRequestSeq += 1
+        set({ currentMess: mess as Mess, members: [] })
         await get().fetchUserMesses(userId)
-        set({ currentMess: mess as Mess })
+        await get().fetchMembers(mess.id)
         return mess as Mess
       },
 
@@ -127,7 +155,7 @@ export const useMessStore = create<MessState>()(
           .select()
           .single()
 
-        if (error) throw error
+        if (error) throw new Error(sanitizeAppError(error, 'Failed to update mess'))
         if (data) {
           set((state) => ({
             currentMess: state.currentMess?.id === messId ? (data as Mess) : state.currentMess,
@@ -155,11 +183,15 @@ export const useMessStore = create<MessState>()(
           return { success: false, error: 'This mess has reached its maximum member capacity.' }
         }
 
-        const { data: allPending } = await supabase
+        const { data: allPending, error: pendingError } = await supabase
           .from('mess_members')
           .select('status')
           .eq('user_id', userId)
           .eq('status', 'pending')
+
+        if (pendingError) {
+          return { success: false, error: sanitizeAppError(pendingError, 'Failed to check join requests.') }
+        }
 
         if (allPending && allPending.length > 0) {
           return {
@@ -168,12 +200,16 @@ export const useMessStore = create<MessState>()(
           }
         }
 
-        const { data: existing } = await supabase
+        const { data: existing, error: existingError } = await supabase
           .from('mess_members')
           .select('status')
           .eq('mess_id', mess.id)
           .eq('user_id', userId)
           .maybeSingle()
+
+        if (existingError) {
+          return { success: false, error: sanitizeAppError(existingError, 'Failed to check membership.') }
+        }
 
         if (existing && existing.status === 'approved') {
           return { success: false, error: 'You are already a member.' }
@@ -187,23 +223,27 @@ export const useMessStore = create<MessState>()(
           left_at: null,
         })
 
-        if (error) return { success: false, error: 'Failed to join. Try again.' }
+        if (error) return { success: false, error: sanitizeAppError(error, 'Failed to join. Try again.') }
 
         await get().fetchUserMesses(userId)
         return { success: true }
       },
 
       cancelJoinRequest: async (messId, userId) => {
-        await supabase
+        const { error } = await supabase
           .from('mess_members')
           .delete()
           .eq('mess_id', messId)
           .eq('user_id', userId)
           .eq('status', 'pending')
+        if (error) {
+          throw new Error(sanitizeAppError(error, 'Failed to cancel join request'))
+        }
         await get().fetchUserMesses(userId)
       },
 
       reset: () => {
+        membersRequestSeq += 1
         set({ currentMess: null, messes: [], pendingRequests: [], members: [], loading: false })
       },
     }),

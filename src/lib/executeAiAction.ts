@@ -1,5 +1,6 @@
 import { supabase } from './supabase'
 import type { ProposedAiAction } from './aiAssistant'
+import { sanitizeAppError } from './errorHandler'
 import { createNotifications } from './notifications'
 import { dhakaToday, isMealCutoffPassed } from './utils'
 import { expenseSchema, validateForm } from './validation/schemas'
@@ -78,13 +79,17 @@ export async function executeProposedAiAction(
         }
         return { ok: false, error: 'Only Mess Managers can override meal cut-offs.' }
       }
-      const { data: existing } = await supabase
+      const { data: existing, error: fetchErr } = await supabase
         .from('meals')
         .select('lunch, dinner, guest_lunch, guest_dinner')
         .eq('user_id', p.targetUserId)
         .eq('mess_id', ctx.messId)
         .eq('date', p.date)
         .maybeSingle()
+
+      if (fetchErr) {
+        return { ok: false, error: sanitizeAppError(fetchErr, 'Failed to load existing meal record.') }
+      }
 
       const { error } = await supabase.rpc('manager_upsert_meal', {
         p_user_id: p.targetUserId,
@@ -96,7 +101,7 @@ export async function executeProposedAiAction(
         p_guest_dinner: guestDinner ?? existing?.guest_dinner ?? 0,
       })
 
-      if (error) return { ok: false, error: error.message }
+      if (error) return { ok: false, error: sanitizeAppError(error, 'Failed to update meal.') }
       return { ok: true, message: `Updated ${p.targetUsername}’s meal for ${p.date}.` }
     }
 
@@ -114,7 +119,7 @@ export async function executeProposedAiAction(
       .from('meals')
       .upsert(patch, { onConflict: 'user_id,mess_id,date' })
 
-    if (error) return { ok: false, error: error.message }
+    if (error) return { ok: false, error: sanitizeAppError(error, 'Failed to update meal.') }
     return { ok: true, message: `Meal updated for ${p.date}.` }
   }
 
@@ -144,7 +149,7 @@ export async function executeProposedAiAction(
       receipt_url: null,
     })
 
-    if (error) return { ok: false, error: error.message }
+    if (error) return { ok: false, error: sanitizeAppError(error, 'Failed to log expense.') }
     return { ok: true, message: `Logged expense of ৳${validation.data.amount}.` }
   }
 
@@ -161,12 +166,6 @@ export async function executeProposedAiAction(
       return { ok: false, error: 'Notice cannot exceed 500 characters.' }
     }
 
-    await supabase
-      .from('notices')
-      .update({ is_active: false })
-      .eq('mess_id', ctx.messId)
-      .eq('is_active', true)
-
     const { data: createdNotice, error } = await supabase
       .from('notices')
       .insert({
@@ -177,7 +176,26 @@ export async function executeProposedAiAction(
       .select('id')
       .single()
 
-    if (error) return { ok: false, error: error.message }
+    if (error || !createdNotice?.id) {
+      return { ok: false, error: sanitizeAppError(error, 'Failed to post notice.') }
+    }
+
+    const { error: deactivateErr } = await supabase
+      .from('notices')
+      .update({ is_active: false })
+      .eq('mess_id', ctx.messId)
+      .eq('is_active', true)
+      .neq('id', createdNotice.id)
+
+    if (deactivateErr) {
+      return {
+        ok: false,
+        error: sanitizeAppError(
+          deactivateErr,
+          'Notice posted, but failed to deactivate previous notices.'
+        ),
+      }
+    }
 
     const recipientIds = ctx.approvedMemberIds.filter((uid) => uid !== ctx.currentUserId)
     if (recipientIds.length > 0 && createdNotice?.id) {
@@ -221,7 +239,9 @@ export async function executeProposedAiAction(
       .eq('mess_id', ctx.messId)
       .eq('assigned_date', p.assigned_date)
 
-    if (fetchErr) return { ok: false, error: fetchErr.message }
+    if (fetchErr) {
+      return { ok: false, error: sanitizeAppError(fetchErr, 'Failed to check existing bazaar schedule.') }
+    }
 
     const rows = existingRows ?? []
     if (rows.length === 1 && rows[0].user_id === p.user_id) {
@@ -241,7 +261,9 @@ export async function executeProposedAiAction(
         },
         { onConflict: 'mess_id,user_id,assigned_date' }
       )
-      if (upsertErr) return { ok: false, error: upsertErr.message }
+      if (upsertErr) {
+        return { ok: false, error: sanitizeAppError(upsertErr, 'Failed to assign bazaar duty.') }
+      }
     }
 
     const displacedIds = rows.filter((r) => r.user_id !== p.user_id).map((r) => r.id)
@@ -251,7 +273,12 @@ export async function executeProposedAiAction(
         .delete()
         .in('id', displacedIds)
         .eq('mess_id', ctx.messId)
-      if (delErr) return { ok: false, error: delErr.message }
+      if (delErr) {
+        return {
+          ok: false,
+          error: sanitizeAppError(delErr, 'Failed to replace previous bazaar assignment.'),
+        }
+      }
     }
 
     return {

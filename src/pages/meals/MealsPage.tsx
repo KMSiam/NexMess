@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo, useCallback, useReducer } from 'react'
+import { useEffect, useState, useMemo, useCallback, useReducer, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuthStore } from '../../stores/authStore'
 import { useMessStore } from '../../stores/messStore'
@@ -14,12 +14,9 @@ import {
   eachDayOfInterval,
   addMonths,
   subMonths,
-  isToday,
   isSameMonth,
   startOfWeek,
   endOfWeek,
-  isBefore,
-  startOfDay,
 } from 'date-fns'
 import toast from 'react-hot-toast'
 import {
@@ -28,6 +25,7 @@ import {
   mealCutoffCountdown,
   formatCountdownDuration,
   dhakaToday,
+  parseCalendarDate,
   formatNumber,
   formatLocalizedDate,
 } from '../../lib/utils'
@@ -43,8 +41,9 @@ export default function MealsPage() {
   const { currentMess, members } = useMessStore()
 
   const [meals, setMeals] = useState<Meal[]>([])
-  const [currentDate, setCurrentDate] = useState(new Date())
+  const [currentDate, setCurrentDate] = useState(() => parseCalendarDate(dhakaToday()))
   const [viewMode, setViewMode] = useState<'personal' | 'all'>('personal')
+  const fetchMealsReqIdRef = useRef(0)
 
   // Re-render every minute so lunch/dinner locked state stays current as cutoff times pass
   const [, tick] = useReducer((n: number) => n + 1, 0)
@@ -60,11 +59,12 @@ export default function MealsPage() {
   const [overrideOpen, setOverrideOpen] = useState(false)
   const [detailDate, setDetailDate] = useState<string | null>(null)
   const [ovUserId, setOvUserId] = useState('')
-  const [ovDate, setOvDate] = useState(format(new Date(), 'yyyy-MM-dd'))
+  const [ovDate, setOvDate] = useState(() => dhakaToday())
   const [ovLunch, setOvLunch] = useState(false)
   const [ovDinner, setOvDinner] = useState(false)
   const [ovGuestLunch, setOvGuestLunch] = useState(0)
   const [ovGuestDinner, setOvGuestDinner] = useState(0)
+  const [ovLoadingExisting, setOvLoadingExisting] = useState(false)
   const [ovSaving, setOvSaving] = useState(false)
 
   const monthStart = startOfMonth(currentDate)
@@ -73,6 +73,7 @@ export default function MealsPage() {
   const calendarEnd = endOfWeek(monthEnd, { weekStartsOn: 6 })
   const calendarDays = eachDayOfInterval({ start: calendarStart, end: calendarEnd })
   const monthStr = format(currentDate, 'yyyy-MM')
+  const todayDhaka = dhakaToday()
   const calendarStartStr = format(calendarStart, 'yyyy-MM-dd')
   const calendarEndStr = format(calendarEnd, 'yyyy-MM-dd')
 
@@ -80,6 +81,7 @@ export default function MealsPage() {
     if (!currentMess?.id) return
     if (viewMode === 'personal' && !user?.id) return
 
+    const reqId = ++fetchMealsReqIdRef.current
     let query = supabase
       .from('meals')
       .select('*')
@@ -91,13 +93,26 @@ export default function MealsPage() {
       query = query.eq('user_id', user.id)
     }
 
-    const { data } = await query
+    const { data, error } = await query
+    if (reqId !== fetchMealsReqIdRef.current) return
+    if (error) {
+      toast.error(sanitizeAppError(error, 'Failed to load meals'))
+      return
+    }
     if (data) setMeals(data as Meal[])
   }, [currentMess?.id, user?.id, calendarStartStr, calendarEndStr, viewMode])
 
   useEffect(() => {
-    fetchMeals()
-  }, [fetchMeals])
+    if (!currentMess?.id) {
+      fetchMealsReqIdRef.current += 1
+      setMeals([])
+      return
+    }
+    void fetchMeals()
+    return () => {
+      fetchMealsReqIdRef.current += 1
+    }
+  }, [currentMess?.id, fetchMeals])
 
   useRealtimeTable(
     currentMess?.id ? { table: 'meals', filter: `mess_id=eq.${currentMess.id}` } : [],
@@ -107,7 +122,8 @@ export default function MealsPage() {
   const toggleMeal = async (date: string, type: 'lunch' | 'dinner') => {
     if (!user?.id || !currentMess?.id) return
 
-    if (isBefore(new Date(date), startOfDay(new Date()))) {
+    const todayDhaka = dhakaToday()
+    if (date < todayDhaka) {
       toast.error(t('meals.pastDayError'))
       return
     }
@@ -174,6 +190,7 @@ export default function MealsPage() {
   useEffect(() => {
     if (!overrideOpen || !ovUserId || !ovDate || !currentMess?.id) return
     let cancelled = false
+    setOvLoadingExisting(true)
     supabase
       .from('meals')
       .select('lunch, dinner, guest_lunch, guest_dinner')
@@ -181,8 +198,13 @@ export default function MealsPage() {
       .eq('mess_id', currentMess.id)
       .eq('date', ovDate)
       .maybeSingle()
-      .then(({ data }) => {
+      .then(({ data, error }) => {
         if (cancelled) return
+        setOvLoadingExisting(false)
+        if (error) {
+          toast.error(sanitizeAppError(error, 'Failed to load existing meal record'))
+          return
+        }
         setOvLunch(!!data?.lunch)
         setOvDinner(!!data?.dinner)
         setOvGuestLunch(data?.guest_lunch ?? 0)
@@ -190,13 +212,32 @@ export default function MealsPage() {
       })
     return () => {
       cancelled = true
+      setOvLoadingExisting(false)
     }
   }, [overrideOpen, ovUserId, ovDate, currentMess?.id])
+
+  useEffect(() => {
+    if (!detailDate) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDetailDate(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [detailDate])
+
+  useEffect(() => {
+    if (!overrideOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOverrideOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [overrideOpen])
 
   const openOverride = (presetUserId?: string, presetDate?: string) => {
     if (!isManager) return
     setOvUserId(presetUserId || members.find((m) => m.status === 'approved')?.user_id || '')
-    setOvDate(presetDate || format(new Date(), 'yyyy-MM-dd'))
+    setOvDate(presetDate || dhakaToday())
     setOvLunch(false)
     setOvDinner(false)
     setOvGuestLunch(0)
@@ -374,10 +415,37 @@ export default function MealsPage() {
               const meal = getMealForDate(day)
               const allMeals = viewMode === 'all' ? getAllMealsForDate(day) : []
               const inMonth = isSameMonth(day, currentDate)
-              const today = isToday(day)
-              const isPastDate = isBefore(day, startOfDay(new Date()))
+              const today = dateStr === todayDhaka
+              const isPastDate = dateStr < todayDhaka
 
               const dayClickable = viewMode === 'all' && inMonth
+              const lunchLocked = isPastDate || isMealCutoffPassed(dateStr, 'lunch')
+              const dinnerLocked = isPastDate || isMealCutoffPassed(dateStr, 'dinner')
+              const lunchTitle = isPastDate
+                ? t('meals.pastDayTooltip')
+                : isMealCutoffPassed(dateStr, 'lunch')
+                  ? t('meals.cutoffTooltip', {
+                      meal: t('meals.lunch'),
+                      time: mealCutoffLabel('lunch'),
+                    })
+                  : t('meals.toggleLunch')
+              const dinnerTitle = isPastDate
+                ? t('meals.pastDayTooltip')
+                : isMealCutoffPassed(dateStr, 'dinner')
+                  ? t('meals.cutoffTooltip', {
+                      meal: t('meals.dinner'),
+                      time: mealCutoffLabel('dinner'),
+                    })
+                  : t('meals.toggleDinner')
+              const lunchTotal =
+                viewMode === 'all'
+                  ? allMeals.reduce((s, m) => s + (m.lunch ? 1 : 0) + (m.guest_lunch || 0), 0)
+                  : 0
+              const dinnerTotal =
+                viewMode === 'all'
+                  ? allMeals.reduce((s, m) => s + (m.dinner ? 1 : 0) + (m.guest_dinner || 0), 0)
+                  : 0
+
               return (
                 <div
                   key={dateStr}
@@ -404,95 +472,59 @@ export default function MealsPage() {
                 >
                   <p
                     className={`mb-1 text-center text-xs font-medium ${
-                      today ? 'text-nex-primary font-bold' : inMonth ? 'text-nex-text' : 'text-nex-muted/65'
+                      today ? 'text-nex-primary-ink font-bold' : inMonth ? 'text-nex-text' : 'text-nex-muted/65'
                     }`}
                   >
                     {formatLocalizedDate(day, 'd')}
                   </p>
 
-                  {inMonth &&
-                    viewMode === 'personal' &&
-                    (() => {
-                      const lunchLocked = isPastDate || isMealCutoffPassed(dateStr, 'lunch')
-                      const dinnerLocked = isPastDate || isMealCutoffPassed(dateStr, 'dinner')
-                      const lunchTitle = isPastDate
-                        ? t('meals.pastDayTooltip')
-                        : isMealCutoffPassed(dateStr, 'lunch')
-                          ? t('meals.cutoffTooltip', {
-                              meal: t('meals.lunch'),
-                              time: mealCutoffLabel('lunch'),
-                            })
-                          : t('meals.toggleLunch')
-                      const dinnerTitle = isPastDate
-                        ? t('meals.pastDayTooltip')
-                        : isMealCutoffPassed(dateStr, 'dinner')
-                          ? t('meals.cutoffTooltip', {
-                              meal: t('meals.dinner'),
-                              time: mealCutoffLabel('dinner'),
-                            })
-                          : t('meals.toggleDinner')
-                      return (
-                        <div className="flex flex-col gap-0.5">
-                          <button
-                            onClick={() => toggleMeal(dateStr, 'lunch')}
-                            disabled={lunchLocked}
-                            className={`flex w-full items-center justify-center gap-0.5 rounded px-0.5 py-1 text-[10px] font-medium transition-colors sm:px-1 ${
-                              meal?.lunch || (meal?.guest_lunch || 0) > 0
-                                ? 'bg-nex-warning-light text-nex-warning'
-                                : 'bg-nex-elevated text-nex-muted hover:bg-nex-hover'
-                            } ${lunchLocked ? 'cursor-not-allowed opacity-70' : ''}`}
-                            title={lunchTitle}
-                          >
-                            <Sun className="h-2.5 w-2.5 shrink-0" /> {t('meals.lunchBadge')}{' '}
-                            {(meal?.guest_lunch || 0) > 0 && `+${formatNumber(meal?.guest_lunch || 0)}`}
-                          </button>
-                          <button
-                            onClick={() => toggleMeal(dateStr, 'dinner')}
-                            disabled={dinnerLocked}
-                            className={`flex w-full items-center justify-center gap-0.5 rounded px-0.5 py-1 text-[10px] font-medium transition-colors sm:px-1 ${
-                              meal?.dinner || (meal?.guest_dinner || 0) > 0
-                                ? 'bg-nex-secondary-light text-nex-secondary'
-                                : 'bg-nex-elevated text-nex-muted hover:bg-nex-hover'
-                            } ${dinnerLocked ? 'cursor-not-allowed opacity-70' : ''}`}
-                            title={dinnerTitle}
-                          >
-                            <Moon className="h-2.5 w-2.5 shrink-0" /> {t('meals.dinnerBadge')}{' '}
-                            {(meal?.guest_dinner || 0) > 0 && `+${formatNumber(meal?.guest_dinner || 0)}`}
-                          </button>
-                        </div>
-                      )
-                    })()}
+                  {inMonth && viewMode === 'personal' && (
+                    <div className="flex flex-col gap-0.5">
+                      <button
+                        onClick={() => toggleMeal(dateStr, 'lunch')}
+                        disabled={lunchLocked}
+                        className={`flex w-full items-center justify-center gap-0.5 rounded px-0.5 py-1 text-[10px] font-medium transition-colors sm:px-1 ${
+                          meal?.lunch || (meal?.guest_lunch || 0) > 0
+                            ? 'bg-nex-warning-light text-nex-warning'
+                            : 'bg-nex-elevated text-nex-muted hover:bg-nex-hover'
+                        } ${lunchLocked ? 'cursor-not-allowed opacity-70' : ''}`}
+                        title={lunchTitle}
+                      >
+                        <Sun className="h-2.5 w-2.5 shrink-0" /> {t('meals.lunchBadge')}{' '}
+                        {(meal?.guest_lunch || 0) > 0 && `+${formatNumber(meal?.guest_lunch || 0)}`}
+                      </button>
+                      <button
+                        onClick={() => toggleMeal(dateStr, 'dinner')}
+                        disabled={dinnerLocked}
+                        className={`flex w-full items-center justify-center gap-0.5 rounded px-0.5 py-1 text-[10px] font-medium transition-colors sm:px-1 ${
+                          meal?.dinner || (meal?.guest_dinner || 0) > 0
+                            ? 'bg-nex-secondary-light text-nex-secondary'
+                            : 'bg-nex-elevated text-nex-muted hover:bg-nex-hover'
+                        } ${dinnerLocked ? 'cursor-not-allowed opacity-70' : ''}`}
+                        title={dinnerTitle}
+                      >
+                        <Moon className="h-2.5 w-2.5 shrink-0" /> {t('meals.dinnerBadge')}{' '}
+                        {(meal?.guest_dinner || 0) > 0 && `+${formatNumber(meal?.guest_dinner || 0)}`}
+                      </button>
+                    </div>
+                  )}
 
-                  {inMonth &&
-                    viewMode === 'all' &&
-                    allMeals.length > 0 &&
-                    (() => {
-                      const lunchTotal = allMeals.reduce(
-                        (s, m) => s + (m.lunch ? 1 : 0) + (m.guest_lunch || 0),
-                        0
-                      )
-                      const dinnerTotal = allMeals.reduce(
-                        (s, m) => s + (m.dinner ? 1 : 0) + (m.guest_dinner || 0),
-                        0
-                      )
-                      if (lunchTotal === 0 && dinnerTotal === 0) return null
-                      return (
-                        <div className="mt-1 flex flex-col items-center gap-0.5">
-                          {lunchTotal > 0 && (
-                            <div className="bg-nex-warning-light text-nex-warning flex w-full items-center justify-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-bold">
-                              <span>{t('meals.lunchBadge')}:</span>
-                              <span>{formatNumber(lunchTotal)}</span>
-                            </div>
-                          )}
-                          {dinnerTotal > 0 && (
-                            <div className="bg-nex-secondary-light text-nex-secondary flex w-full items-center justify-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-bold">
-                              <span>{t('meals.dinnerBadge')}:</span>
-                              <span>{formatNumber(dinnerTotal)}</span>
-                            </div>
-                          )}
+                  {inMonth && viewMode === 'all' && (lunchTotal > 0 || dinnerTotal > 0) && (
+                    <div className="mt-1 flex flex-col items-center gap-0.5">
+                      {lunchTotal > 0 && (
+                        <div className="bg-nex-warning-light text-nex-warning flex w-full items-center justify-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-bold">
+                          <span>{t('meals.lunchBadge')}:</span>
+                          <span>{formatNumber(lunchTotal)}</span>
                         </div>
-                      )
-                    })()}
+                      )}
+                      {dinnerTotal > 0 && (
+                        <div className="bg-nex-secondary-light text-nex-secondary flex w-full items-center justify-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-bold">
+                          <span>{t('meals.dinnerBadge')}:</span>
+                          <span>{formatNumber(dinnerTotal)}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )
             })}
@@ -545,7 +577,7 @@ export default function MealsPage() {
           onClick={() => setDetailDate(null)}
         >
           <div
-            className="nex-card animate-slide-up w-full max-w-md rounded-b-none p-5 sm:rounded-b-2xl"
+            className="nex-card animate-slide-up max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-b-none p-5 sm:rounded-b-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between">
@@ -604,7 +636,7 @@ export default function MealsPage() {
                               setDetailDate(null)
                               openOverride(m.user_id, targetD)
                             }}
-                            className="text-nex-primary hover:underline font-semibold"
+                            className="text-nex-primary-ink hover:underline font-semibold"
                           >
                             {t('common.edit')}
                           </button>
@@ -626,7 +658,7 @@ export default function MealsPage() {
           <form
             onSubmit={submitOverride}
             onClick={(e) => e.stopPropagation()}
-            className="nex-card w-full max-w-md space-y-4 p-5"
+            className="nex-card max-h-[90dvh] w-full max-w-md space-y-4 overflow-y-auto p-5"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -738,7 +770,7 @@ export default function MealsPage() {
               </button>
               <button
                 type="submit"
-                disabled={ovSaving || !ovUserId}
+                disabled={ovSaving || ovLoadingExisting || !ovUserId}
                 className="nex-btn-primary flex-1 text-sm disabled:opacity-50"
               >
                 {ovSaving ? t('common.saving') : t('common.save')}

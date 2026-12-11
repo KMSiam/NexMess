@@ -36,13 +36,13 @@ export default function RecentActivity({ activities }: RecentActivityProps) {
     <div className="nex-card p-5">
       <div className="mb-4 flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <Activity className="text-nex-primary h-4 w-4" />
+          <Activity className="text-nex-primary-ink h-4 w-4" />
           <h2 className="text-nex-text text-sm font-semibold tracking-wider uppercase">
             {t('dashboard.recentActivity')}
           </h2>
         </div>
         {activities.length > 0 && (
-          <Link to="/activity" className="text-nex-primary text-xs font-semibold hover:underline">
+          <Link to="/activity" className="text-nex-primary-ink text-xs font-semibold hover:underline">
             {t('common.viewAll')}
           </Link>
         )}

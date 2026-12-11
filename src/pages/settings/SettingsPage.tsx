@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuthStore } from '../../stores/authStore'
 import { useMessStore } from '../../stores/messStore'
@@ -74,6 +74,7 @@ export default function SettingsPage() {
   const [removeMemberId, setRemoveMemberId] = useState<string | null>(null)
   const [promoteMemberId, setPromoteMemberId] = useState<string | null>(null)
   const [demoteMemberId, setDemoteMemberId] = useState<string | null>(null)
+  const confirmActionLockRef = useRef(false)
 
   const isManager = isApprovedManager(members, user?.id)
   const pendingMembers = members.filter((m) => m.status === 'pending')
@@ -193,18 +194,22 @@ export default function SettingsPage() {
   }
 
   const handleApprove = async (userId: string) => {
-    if (!currentMess?.id) return
-    await supabase
+    if (!currentMess?.id || !isManager) return
+    const { error } = await supabase
       .from('mess_members')
       .update({ status: 'approved' })
       .eq('mess_id', currentMess.id)
       .eq('user_id', userId)
+    if (error) {
+      toast.error(sanitizeAppError(error, 'Failed to approve member'))
+      return
+    }
     toast.success('Member approved!')
-    fetchMembers(currentMess.id)
+    await fetchMembers(currentMess.id)
   }
 
   const handleToggleVerify = async (userId: string, isVerified: boolean) => {
-    if (!currentMess?.id) return
+    if (!currentMess?.id || !isManager) return
     const { error } = await supabase.rpc('manager_verify_member', {
       p_user_id: userId,
       p_mess_id: currentMess.id,
@@ -228,15 +233,26 @@ export default function SettingsPage() {
           metadata: { mess_name: currentMess.name, is_verified: isVerified },
         })
       }
-      fetchMembers(currentMess.id)
+      await fetchMembers(currentMess.id)
     }
   }
 
   const handleReject = async (userId: string) => {
-    if (!currentMess?.id) return
+    if (!currentMess?.id || !isManager) return
+
+    const { error } = await supabase
+      .from('mess_members')
+      .delete()
+      .eq('mess_id', currentMess.id)
+      .eq('user_id', userId)
+
+    if (error) {
+      toast.error(sanitizeAppError(error, 'Failed to reject request'))
+      return
+    }
 
     if (currentMess.name) {
-      await createNotifications({
+      void createNotifications({
         user_id: userId,
         mess_id: currentMess.id,
         type: 'join_rejected',
@@ -247,14 +263,12 @@ export default function SettingsPage() {
       })
     }
 
-    await supabase.from('mess_members').delete().eq('mess_id', currentMess.id).eq('user_id', userId)
-
     toast.success('Request rejected')
-    fetchMembers(currentMess.id)
+    await fetchMembers(currentMess.id)
   }
 
   const handleConfirmRemoveMember = async () => {
-    if (!currentMess?.id || !removeMemberId || !user) return
+    if (!currentMess?.id || !removeMemberId || !user || !isManager || confirmActionLockRef.current) return
 
     const targetMember = approvedMembers.find((m) => m.user_id === removeMemberId)
     const isTargetManager = targetMember?.role === 'manager'
@@ -268,41 +282,47 @@ export default function SettingsPage() {
       return
     }
 
-    const { error } = await supabase
-      .from('mess_members')
-      .update({ status: 'left', left_at: new Date().toISOString() })
-      .eq('mess_id', currentMess.id)
-      .eq('user_id', removeMemberId)
+    confirmActionLockRef.current = true
+    try {
+      const { error } = await supabase
+        .from('mess_members')
+        .update({ status: 'left', left_at: new Date().toISOString() })
+        .eq('mess_id', currentMess.id)
+        .eq('user_id', removeMemberId)
 
-    if (error) {
-      toast.error(sanitizeAppError(error, 'Failed to remove member'))
-    } else {
-      toast.success('Member removed but past data saved')
-      const isSelf = removeMemberId === user.id
-      setRemoveMemberId(null)
-
-      if (isSelf) {
-        await fetchUserMesses(user.id)
-        navigate('/')
+      if (error) {
+        toast.error(sanitizeAppError(error, 'Failed to remove member'))
       } else {
-        if (currentMess.name) {
-          void createNotifications({
-            user_id: removeMemberId,
-            mess_id: currentMess.id,
-            type: 'member_removed',
-            title: 'Removed from mess',
-            body: `You have been removed from ${currentMess.name} by the manager.`,
-            url: '/dashboard',
-            metadata: { mess_name: currentMess.name },
-          })
+        toast.success('Member removed but past data saved')
+        const targetId = removeMemberId
+        const isSelf = targetId === user.id
+        setRemoveMemberId(null)
+
+        if (isSelf) {
+          await fetchUserMesses(user.id)
+          navigate('/')
+        } else {
+          if (currentMess.name) {
+            void createNotifications({
+              user_id: targetId,
+              mess_id: currentMess.id,
+              type: 'member_removed',
+              title: 'Removed from mess',
+              body: `You have been removed from ${currentMess.name} by the manager.`,
+              url: '/dashboard',
+              metadata: { mess_name: currentMess.name },
+            })
+          }
+          await fetchMembers(currentMess.id)
         }
-        fetchMembers(currentMess.id)
       }
+    } finally {
+      confirmActionLockRef.current = false
     }
   }
 
   const handleConfirmPromoteMember = async () => {
-    if (!currentMess?.id || !promoteMemberId) return
+    if (!currentMess?.id || !promoteMemberId || !isManager || confirmActionLockRef.current) return
     const managersCount = approvedMembers.filter((m) => m.role === 'manager').length
     if (managersCount >= 3) {
       toast.error('Maximum 3 managers allowed per mess')
@@ -310,29 +330,40 @@ export default function SettingsPage() {
       return
     }
 
-    await supabase
-      .from('mess_members')
-      .update({ role: 'manager' })
-      .eq('mess_id', currentMess.id)
-      .eq('user_id', promoteMemberId)
-    toast.success('Member promoted to manager')
-    if (promoteMemberId !== user?.id && currentMess.name) {
-      void createNotifications({
-        user_id: promoteMemberId,
-        mess_id: currentMess.id,
-        type: 'role_changed',
-        title: '🛡️ Promoted to Manager',
-        body: `You were promoted to manager in ${currentMess.name}.`,
-        url: '/settings?tab=members',
-        metadata: { mess_name: currentMess.name, role: 'manager' },
-      })
+    confirmActionLockRef.current = true
+    try {
+      const { error } = await supabase
+        .from('mess_members')
+        .update({ role: 'manager' })
+        .eq('mess_id', currentMess.id)
+        .eq('user_id', promoteMemberId)
+
+      if (error) {
+        toast.error(sanitizeAppError(error, 'Failed to promote member'))
+        return
+      }
+
+      toast.success('Member promoted to manager')
+      if (promoteMemberId !== user?.id && currentMess.name) {
+        void createNotifications({
+          user_id: promoteMemberId,
+          mess_id: currentMess.id,
+          type: 'role_changed',
+          title: '🛡️ Promoted to Manager',
+          body: `You were promoted to manager in ${currentMess.name}.`,
+          url: '/settings?tab=members',
+          metadata: { mess_name: currentMess.name, role: 'manager' },
+        })
+      }
+      setPromoteMemberId(null)
+      await fetchMembers(currentMess.id)
+    } finally {
+      confirmActionLockRef.current = false
     }
-    setPromoteMemberId(null)
-    fetchMembers(currentMess.id)
   }
 
   const handleConfirmDemoteMember = async () => {
-    if (!currentMess?.id || !demoteMemberId) return
+    if (!currentMess?.id || !demoteMemberId || !isManager || confirmActionLockRef.current) return
     const managersCount = approvedMembers.filter((m) => m.role === 'manager').length
     if (managersCount <= 1) {
       toast.error('Cannot demote the last manager')
@@ -340,36 +371,49 @@ export default function SettingsPage() {
       return
     }
 
-    await supabase
-      .from('mess_members')
-      .update({ role: 'member' })
-      .eq('mess_id', currentMess.id)
-      .eq('user_id', demoteMemberId)
+    confirmActionLockRef.current = true
+    try {
+      const { error } = await supabase
+        .from('mess_members')
+        .update({ role: 'member' })
+        .eq('mess_id', currentMess.id)
+        .eq('user_id', demoteMemberId)
 
-    toast.success('Manager demoted to member')
-
-    // If manager demoted themselves, redirect to dashboard to refresh permissions
-    if (demoteMemberId === user?.id) {
-      navigate('/dashboard')
-    } else {
-      if (currentMess.name) {
-        void createNotifications({
-          user_id: demoteMemberId,
-          mess_id: currentMess.id,
-          type: 'role_changed',
-          title: 'Role Updated',
-          body: `Your role in ${currentMess.name} was changed to member.`,
-          url: '/settings?tab=members',
-          metadata: { mess_name: currentMess.name, role: 'member' },
-        })
+      if (error) {
+        toast.error(sanitizeAppError(error, 'Failed to demote manager'))
+        return
       }
-      fetchMembers(currentMess.id)
+
+      toast.success('Manager demoted to member')
+      const targetId = demoteMemberId
+      const isSelf = targetId === user?.id
+      setDemoteMemberId(null)
+
+      // If manager demoted themselves, refresh members before redirecting so permissions update
+      if (isSelf) {
+        await fetchMembers(currentMess.id)
+        navigate('/dashboard')
+      } else {
+        if (currentMess.name) {
+          void createNotifications({
+            user_id: targetId,
+            mess_id: currentMess.id,
+            type: 'role_changed',
+            title: 'Role Updated',
+            body: `Your role in ${currentMess.name} was changed to member.`,
+            url: '/settings?tab=members',
+            metadata: { mess_name: currentMess.name, role: 'member' },
+          })
+        }
+        await fetchMembers(currentMess.id)
+      }
+    } finally {
+      confirmActionLockRef.current = false
     }
-    setDemoteMemberId(null)
   }
 
   const handleConfirmLeaveMess = async () => {
-    if (!currentMess || !user) return
+    if (!currentMess || !user || confirmActionLockRef.current) return
     const managersCount = approvedMembers.filter((m) => m.role === 'manager').length
     if (isManager && managersCount === 1) {
       toast.error(
@@ -379,50 +423,61 @@ export default function SettingsPage() {
       return
     }
 
-    const managerIds = approvedMembers
-      .filter((m) => m.role === 'manager' && m.user_id !== user.id)
-      .map((m) => m.user_id)
-    if (managerIds.length > 0 && currentMess.name) {
-      await createNotifications(
-        managerIds.map((managerId) => ({
-          user_id: managerId,
-          mess_id: currentMess.id,
-          type: 'member_left',
-          title: 'Member Left Mess',
-          body: `${profile?.username || 'A member'} left ${currentMess.name}.`,
-          url: '/settings?tab=members',
-          metadata: { mess_name: currentMess.name, user_id: user.id },
-        }))
-      )
-    }
+    confirmActionLockRef.current = true
+    try {
+      const { error } = await supabase
+        .from('mess_members')
+        .update({ status: 'left', left_at: new Date().toISOString() })
+        .eq('mess_id', currentMess.id)
+        .eq('user_id', user.id)
 
-    const { error } = await supabase
-      .from('mess_members')
-      .update({ status: 'left', left_at: new Date().toISOString() })
-      .eq('mess_id', currentMess.id)
-      .eq('user_id', user.id)
+      if (error) {
+        toast.error(sanitizeAppError(error, 'Failed to leave mess'))
+        return
+      }
 
-    if (error) {
-      toast.error(sanitizeAppError(error, 'Failed to leave mess'))
-    } else {
+      const managerIds = approvedMembers
+        .filter((m) => m.role === 'manager' && m.user_id !== user.id)
+        .map((m) => m.user_id)
+      if (managerIds.length > 0 && currentMess.name) {
+        void createNotifications(
+          managerIds.map((managerId) => ({
+            user_id: managerId,
+            mess_id: currentMess.id,
+            type: 'member_left',
+            title: 'Member Left Mess',
+            body: `${profile?.username || 'A member'} left ${currentMess.name}.`,
+            url: '/settings?tab=members',
+            metadata: { mess_name: currentMess.name, user_id: user.id },
+          }))
+        )
+      }
+
       toast.success('You have left the mess.')
       setConfirmLeaveOpen(false)
       await fetchUserMesses(user.id)
       navigate('/')
+    } finally {
+      confirmActionLockRef.current = false
     }
   }
 
   const handleConfirmDeleteMess = async () => {
-    if (!currentMess?.id || !user?.id) return
+    if (!currentMess?.id || !user?.id || !isManager || confirmActionLockRef.current) return
 
-    const { error } = await supabase.from('messes').delete().eq('id', currentMess.id)
-    if (error) {
-      toast.error(sanitizeAppError(error, 'Failed to delete mess'))
-    } else {
-      toast.success('Mess permanently deleted.')
-      setConfirmDeleteOpen(false)
-      await fetchUserMesses(user.id)
-      navigate('/')
+    confirmActionLockRef.current = true
+    try {
+      const { error } = await supabase.from('messes').delete().eq('id', currentMess.id)
+      if (error) {
+        toast.error(sanitizeAppError(error, 'Failed to delete mess'))
+      } else {
+        toast.success('Mess permanently deleted.')
+        setConfirmDeleteOpen(false)
+        await fetchUserMesses(user.id)
+        navigate('/')
+      }
+    } finally {
+      confirmActionLockRef.current = false
     }
   }
 

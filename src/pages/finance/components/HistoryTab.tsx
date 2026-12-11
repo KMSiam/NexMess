@@ -1,11 +1,10 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMessStore } from '../../../stores/messStore'
 import { useAuthStore } from '../../../stores/authStore'
 import { supabase } from '../../../lib/supabase'
 import { History, Plus, Download, RefreshCw, Calendar } from 'lucide-react'
-import { format } from 'date-fns'
-import { formatCurrency, formatNumber, formatLocalizedDate } from '../../../lib/utils'
+import { dhakaToday, formatCurrency, formatNumber, formatLocalizedDate } from '../../../lib/utils'
 import { computeSettlements, type PdfAiSummary, type ReportData } from '../../../lib/reportSettlements'
 import { sanitizeAppError } from '../../../lib/errorHandler'
 import toast from 'react-hot-toast'
@@ -87,32 +86,43 @@ export default function HistoryTab() {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [downloadingMonth, setDownloadingMonth] = useState<string | null>(null)
+  const fetchReqIdRef = useRef(0)
   // Default month picker to last month — the most likely report a manager wants.
   const [genMonth, setGenMonth] = useState(() => {
-    const d = new Date()
-    d.setDate(1)
-    d.setMonth(d.getMonth() - 1)
-    return format(d, 'yyyy-MM')
+    const [y, m] = dhakaToday().split('-').map(Number)
+    const prevY = m === 1 ? y - 1 : y
+    const prevM = m === 1 ? 12 : m - 1
+    return `${prevY}-${String(prevM).padStart(2, '0')}`
   })
 
   const fetchReports = useCallback(async () => {
     if (!currentMess?.id) return
+    const reqId = ++fetchReqIdRef.current
     const { data, error } = await supabase
       .from('monthly_reports')
       .select('*')
       .eq('mess_id', currentMess.id)
       .order('month', { ascending: false })
+    if (reqId !== fetchReqIdRef.current) return
     if (error) {
-      toast.error('Failed to load reports')
+      toast.error(sanitizeAppError(error, 'Failed to load reports'))
       return
     }
     setReports((data as MonthlyReport[]) || [])
   }, [currentMess?.id])
 
   useEffect(() => {
-    if (!currentMess?.id) return
+    if (!currentMess?.id) {
+      fetchReqIdRef.current += 1
+      setReports([])
+      setLoading(false)
+      return
+    }
+    let cancelled = false
     setLoading(true)
-    fetchReports().finally(() => setLoading(false))
+    fetchReports().finally(() => {
+      if (!cancelled) setLoading(false)
+    })
 
     // Realtime: auto-generated (cron) reports appear without a manual refresh.
     const channel = supabase
@@ -125,11 +135,15 @@ export default function HistoryTab() {
           table: 'monthly_reports',
           filter: `mess_id=eq.${currentMess.id}`,
         },
-        () => fetchReports()
+        () => {
+          void fetchReports()
+        }
       )
       .subscribe()
 
     return () => {
+      cancelled = true
+      fetchReqIdRef.current += 1
       supabase.removeChannel(channel)
     }
   }, [currentMess?.id, fetchReports])
@@ -170,18 +184,19 @@ export default function HistoryTab() {
 
   const handleGenerate = async () => {
     if (!currentMess?.id || !genMonth) return
+    const targetMonth = genMonth
     setBusy(true)
     const { error } = await supabase.rpc('generate_monthly_report', {
       p_mess_id: currentMess.id,
-      p_month: genMonth,
+      p_month: targetMonth,
     })
-    setGenMonth('')
     setBusy(false)
     if (error) {
       toast.error(sanitizeAppError(error, 'Failed to generate report'))
     } else {
+      setGenMonth('')
       toast.success(
-        `${formatLocalizedDate(genMonth + '-01', 'MMMM yyyy')} - ${t('finance.history.refreshedToast')}`
+        `${formatLocalizedDate(targetMonth + '-01', 'MMMM yyyy')} - ${t('finance.history.refreshedToast')}`
       )
       fetchReports()
     }
@@ -249,7 +264,7 @@ export default function HistoryTab() {
               <input
                 type="month"
                 value={genMonth}
-                max={format(new Date(), 'yyyy-MM')}
+                max={dhakaToday().slice(0, 7)}
                 onChange={(e) => setGenMonth(e.target.value)}
                 className="nex-input pl-9"
               />

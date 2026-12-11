@@ -5,7 +5,6 @@ import { useAuthStore } from '../../stores/authStore'
 import { useMessStore } from '../../stores/messStore'
 import { supabase } from '../../lib/supabase'
 import { Wallet, Receipt, PiggyBank, DollarSign, TrendingUp, Download, History } from 'lucide-react'
-import { format, endOfMonth } from 'date-fns'
 import { computeSettlements, type ReportMemberRow } from '../../lib/reportSettlements'
 import toast from 'react-hot-toast'
 import { CardSkeleton, ListSkeleton, Skeleton } from '../../components/Skeleton'
@@ -14,7 +13,14 @@ import { createNotifications } from '../../lib/notifications'
 import { expenseSchema, depositSchema, fixedCostSchema, validateForm } from '../../lib/validation/schemas'
 import { prepareImageForUpload, generateSafeFileName } from '../../lib/fileValidator'
 import { sanitizeAppError } from '../../lib/errorHandler'
-import { isApprovedManager, isSafeHttpUrl } from '../../lib/utils'
+import {
+  dhakaToday,
+  getMonthBoundsDhaka,
+  isActiveFinanceMember,
+  isApprovedManager,
+  isSafeHttpUrl,
+  partitionMonthlyExpenses,
+} from '../../lib/utils'
 
 import { useFinanceData } from '../../hooks/useFinanceData'
 import { usePageTitle } from '../../hooks/usePageTitle'
@@ -63,34 +69,34 @@ export default function FinancePage() {
     fixedCosts,
     balances,
     loading: loadingData,
+    error: dataError,
     refetch,
     currentMonth,
   } = useFinanceData(currentMess?.id, members)
 
   const isManager = isApprovedManager(members, user?.id)
   const approvedMembers = members.filter((m) => m.status === 'approved')
-  const financeMembers = members.filter((m) => {
-    if (m.status === 'approved') return true
-    if (m.status === 'left') {
-      if (!m.left_at) return true
-      return new Date(m.left_at) >= new Date(currentMonth + '-01')
-    }
-    return false
-  })
+  const financeMembers = members.filter((m) => isActiveFinanceMember(m, currentMonth))
 
   const [paidFixedCostId, setPaidFixedCostId] = useState<string | null>(null)
   const [deleteDepositId, setDeleteDepositId] = useState<string | null>(null)
   const [deleteFixedCostId, setDeleteFixedCostId] = useState<string | null>(null)
   const [exportingPdf, setExportingPdf] = useState(false)
 
-  const totalExpenses = expenses
-    .filter((e) => e.date.startsWith(currentMonth))
-    .reduce((s, e) => s + Number(e.amount), 0)
+  const {
+    monthExpenses,
+    bazaarExpenses,
+    otherExpenses,
+    totalBazaar: totalBazaarExpenses,
+    totalOther: totalOtherExpenses,
+    totalExpenses,
+  } = partitionMonthlyExpenses(expenses, currentMonth)
   const totalDeposits = deposits
     .filter((d) => d.date.startsWith(currentMonth) && d.verified)
     .reduce((s, d) => s + Number(d.amount), 0)
-  const totalFixed = fixedCosts.reduce((s, f) => s + Number(f.amount), 0)
+  const totalFixedBills = fixedCosts.reduce((s, f) => s + Number(f.amount), 0)
   const paidFixed = fixedCosts.filter((f) => f.is_paid).reduce((s, f) => s + Number(f.amount), 0)
+  const totalSharedOtherAndFixed = totalFixedBills + totalOtherExpenses
   const messBalance = totalDeposits - totalExpenses - paidFixed
 
   const reportMembers: ReportMemberRow[] = financeMembers.map((m) => {
@@ -108,7 +114,8 @@ export default function FinancePage() {
 
   // Calculations for settlement transfers (Centralized Clearing via Mess Treasury)
   const settlements = (() => {
-    const perPersonFixed = financeMembers.length > 0 ? totalFixed / financeMembers.length : 0
+    const perPersonFixed =
+      financeMembers.length > 0 ? totalSharedOtherAndFixed / financeMembers.length : 0
     return computeSettlements(reportMembers, perPersonFixed)
   })()
 
@@ -132,7 +139,8 @@ export default function FinancePage() {
       return
     }
 
-    let receiptUrl = null
+    let receiptUrl: string | null = null
+    let uploadedReceiptPath: string | null = null
     if (file) {
       const prepared = await prepareImageForUpload(file, 'receipt')
 
@@ -152,8 +160,10 @@ export default function FinancePage() {
           toast.error(sanitizeAppError(uploadError, 'Failed to upload receipt'))
           return
         }
+        uploadedReceiptPath = fileName
         const publicUrl = supabase.storage.from('receipts').getPublicUrl(fileName).data.publicUrl
         if (!isSafeHttpUrl(publicUrl)) {
+          await supabase.storage.from('receipts').remove([fileName])
           toast.error('Invalid receipt URL generated')
           return
         }
@@ -161,6 +171,16 @@ export default function FinancePage() {
       } catch (uploadErr) {
         toast.error(sanitizeAppError(uploadErr, 'Failed to upload receipt'))
         return
+      }
+    }
+
+    const rollbackReceipt = async () => {
+      if (!uploadedReceiptPath) return
+      const { error: removeError } = await supabase.storage
+        .from('receipts')
+        .remove([uploadedReceiptPath])
+      if (removeError) {
+        console.error('[FinancePage] Failed to rollback receipt upload:', sanitizeAppError(removeError))
       }
     }
 
@@ -172,17 +192,19 @@ export default function FinancePage() {
         category: validation.data.category,
         expense_type: validation.data.category === 'bazaar' ? 'bazaar' : 'other',
         created_by: user.id,
-        date: format(new Date(), 'yyyy-MM-dd'),
+        date: dhakaToday(),
         receipt_url: receiptUrl,
       })
 
       if (error) {
+        await rollbackReceipt()
         toast.error(sanitizeAppError(error, 'Failed to add expense'))
       } else {
         toast.success('Expense added!')
         refetch()
       }
     } catch (err: unknown) {
+      await rollbackReceipt()
       toast.error(sanitizeAppError(err, 'Failed to add expense'))
     }
   }
@@ -299,7 +321,7 @@ export default function FinancePage() {
         user_id: userId,
         amount: validation.data.amount,
         note: validation.data.description || null,
-        date: format(new Date(), 'yyyy-MM-dd'),
+        date: dhakaToday(),
         verified: false,
         verified_by: null,
       })
@@ -330,11 +352,16 @@ export default function FinancePage() {
 
   const handleConfirmDeposit = async (id: string) => {
     if (!user?.id) return
-    const { data: dep } = await supabase
+    const { data: dep, error: fetchError } = await supabase
       .from('deposits')
       .select('user_id, amount')
       .eq('id', id)
       .single()
+
+    if (fetchError) {
+      toast.error(sanitizeAppError(fetchError, 'Failed to load deposit'))
+      return
+    }
 
     const { error } = await supabase
       .from('deposits')
@@ -525,12 +552,9 @@ export default function FinancePage() {
       const rateFromBalance = Object.values(balances).find((b) => Number(b?.meal_rate || 0) > 0)
       const mealRate =
         Number(rateFromBalance?.meal_rate || 0) ||
-        (totalMessMeals > 0 ? totalExpenses / totalMessMeals : 0)
+        (totalMessMeals > 0 ? totalBazaarExpenses / totalMessMeals : 0)
 
-      const [yy, mm] = currentMonth.split('-').map(Number)
-      const monthDate = new Date(yy, (mm || 1) - 1, 1)
-      const monthStartStr = format(monthDate, 'yyyy-MM-dd')
-      const monthEndStr = format(endOfMonth(monthDate), 'yyyy-MM-dd')
+      const { monthStart: monthStartStr, monthEnd: monthEndStr } = getMonthBoundsDhaka(currentMonth)
 
       const [{ data: rawMeals, error: mealsError }, { buildReportPdf }, { fetchPdfExecutiveSummary }] =
         await Promise.all([
@@ -556,8 +580,8 @@ export default function FinancePage() {
         guest_dinner: m.guest_dinner || 0,
       }))
 
-      const dailyExpenses = expenses
-        .filter((e) => e.date.startsWith(currentMonth))
+      const dailyExpenses = bazaarExpenses
+        .slice()
         .sort((a, b) => a.date.localeCompare(b.date))
         .map((e) => ({
           date: e.date,
@@ -584,17 +608,23 @@ export default function FinancePage() {
         messLocation: currentMess.location,
         month: currentMonth,
         generatedBy: profile?.username || 'Manager',
-        totalExpenses: Number(totalExpenses || 0),
+        totalExpenses: Number(totalBazaarExpenses || 0),
         totalDeposits: Number(totalDeposits || 0),
-        totalFixed,
+        totalFixed: totalSharedOtherAndFixed,
         mealRate,
         totalMeals: totalMessMeals,
         financeMembersCount: financeMembers.length,
         members: reportMembers,
-        fixedCosts: fixedCosts.map((fc) => ({
-          description: fc.category + (fc.label ? ` (${fc.label})` : ''),
-          amount: fc.amount,
-        })),
+        fixedCosts: [
+          ...fixedCosts.map((fc) => ({
+            description: fc.category + (fc.label ? ` (${fc.label})` : ''),
+            amount: fc.amount,
+          })),
+          ...otherExpenses.map((e) => ({
+            description: `${e.category || 'other'}${e.description ? ` (${e.description})` : ''}`,
+            amount: Number(e.amount),
+          })),
+        ],
         settlements,
         dailyExpenses,
         dailyMeals,
@@ -678,10 +708,19 @@ export default function FinancePage() {
         </div>
       </div>
 
+      {dataError && (
+        <div
+          role="alert"
+          className="border-nex-danger/30 bg-nex-danger-light text-nex-danger rounded-xl border px-4 py-2.5 text-xs font-medium"
+        >
+          {dataError}
+        </div>
+      )}
+
       <FinanceOverview
-        totalExpenses={totalExpenses}
+        totalExpenses={totalBazaarExpenses}
         totalDeposits={totalDeposits}
-        totalFixed={totalFixed}
+        totalFixed={totalSharedOtherAndFixed}
         messBalance={messBalance}
       />
 
@@ -743,11 +782,15 @@ export default function FinancePage() {
         {activeTab === 'summary' && (
           <div className="space-y-4">
             <SpendingBreakdown
-              expenses={expenses.filter((e) => e.date.startsWith(currentMonth))}
+              expenses={monthExpenses}
               fixedCosts={fixedCosts}
               totalDeposits={totalDeposits}
             />
-            <SummaryTab financeMembers={financeMembers} balances={balances} totalFixed={totalFixed} />
+            <SummaryTab
+              financeMembers={financeMembers}
+              balances={balances}
+              totalFixed={totalSharedOtherAndFixed}
+            />
             <SettleUpSheet settlements={settlements} />
           </div>
         )}

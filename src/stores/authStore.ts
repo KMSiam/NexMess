@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { Session, User, type AuthChangeEvent } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
+import { sanitizeAppError } from '../lib/errorHandler'
 import { Profile } from '../types/database'
 import { useMessStore } from './messStore'
 
@@ -34,7 +35,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       const {
         data: { session },
+        error: sessionError,
       } = await supabase.auth.getSession()
+      if (sessionError) {
+        console.error('[authStore] getSession failed:', sanitizeAppError(sessionError, 'Failed to load session'))
+      }
       set({ session, user: session?.user ?? null })
 
       if (session?.user) {
@@ -74,9 +79,18 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const user = get().user
     if (!user) return
 
-    const { data } = await supabase.from('profiles').select('*').eq('id', user.id).single()
+    const targetUserId = user.id
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', targetUserId)
+      .single()
 
-    if (data) {
+    if (error) {
+      console.error('[authStore] fetchProfile failed:', sanitizeAppError(error, 'Failed to load profile'))
+      return
+    }
+    if (data && get().user?.id === targetUserId) {
       set({ profile: data as Profile })
     }
   },
@@ -92,7 +106,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       .select()
       .single()
 
-    if (error) throw error
+    if (error) throw new Error(sanitizeAppError(error, 'Failed to update profile'))
     if (data) {
       set({ profile: data as Profile })
     }
@@ -115,6 +129,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
 
     // Sign out locally to avoid offline network failures
-    await supabase.auth.signOut({ scope: 'local' })
+    const { error } = await supabase.auth.signOut({ scope: 'local' })
+    if (error) {
+      console.error('[authStore] signOut failed:', sanitizeAppError(error, 'Failed to sign out'))
+    }
   },
 }))

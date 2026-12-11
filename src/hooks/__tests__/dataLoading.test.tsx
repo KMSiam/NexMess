@@ -10,7 +10,7 @@ const mockChannelObj = {
 }
 
 const mockFrom = vi.fn<(table: string) => unknown>()
-const mockRpc = vi.fn<(fn: string, params?: unknown) => Promise<{ data: unknown }>>()
+const mockRpc = vi.fn<(fn: string, params?: unknown) => Promise<{ data: unknown; error?: unknown }>>()
 const mockChannel = vi.fn<(name: string) => typeof mockChannelObj>(() => mockChannelObj)
 const mockRemoveChannel = vi.fn<(channel: unknown) => Promise<string>>()
 
@@ -143,5 +143,88 @@ describe('Navigation Data Loading Hooks', () => {
     })
     expect(loadingHistory).not.toContain(true)
     expect(latestState!.loading).toBe(false)
+  })
+
+  it('preserves prior member balances and surfaces error when calculate_member_balance RPC returns an error', async () => {
+    mockFrom.mockImplementation(() => createChain({ data: [] }))
+    mockRpc.mockResolvedValue({ data: { personal_meals: 8, balance: 250, meal_rate: 60 } })
+
+    let latestState: ReturnType<typeof useFinanceData> | null = null
+    function Probe({ mid, members }: { mid: string; members: { user_id: string; status: string }[] }) {
+      latestState = useFinanceData(mid, members)
+      return null
+    }
+
+    act(() => {
+      root.render(<Probe mid="m1" members={[{ user_id: 'u1', status: 'approved' }]} />)
+    })
+
+    await vi.waitFor(() => {
+      expect(latestState!.balances['u1']).toEqual({ personal_meals: 8, balance: 250, meal_rate: 60 })
+    })
+    expect(latestState!.error).toBeNull()
+
+    mockRpc.mockResolvedValueOnce({ data: null, error: { message: 'RPC timeout' } })
+    act(() => {
+      latestState!.refetch()
+    })
+
+    await vi.waitFor(() => {
+      expect(latestState!.error).toBe('RPC timeout')
+    })
+    // Prior balance is preserved rather than silently wiped to empty
+    expect(latestState!.balances['u1']).toEqual({ personal_meals: 8, balance: 250, meal_rate: 60 })
+  })
+
+  it('cancels stale in-flight Dashboard requests when switching messes rapidly', async () => {
+    let resolveM1Notice!: (val: { data: unknown; error?: unknown }) => void
+    const m1NoticePromise = new Promise<{ data: unknown; error?: unknown }>((res) => {
+      resolveM1Notice = res
+    })
+
+    mockFrom.mockImplementation((table: string) => {
+      const chain = createChain({ data: [], count: 0 })
+      if (table === 'notices') {
+        let eqCalls = 0
+        let messIdSeen = ''
+        chain.eq = vi.fn((col: string, val: string) => {
+          eqCalls += 1
+          if (col === 'mess_id') messIdSeen = val
+          return chain
+        })
+        chain.maybeSingle = vi.fn(() => {
+          if (messIdSeen === 'm1' || eqCalls === 0) return m1NoticePromise
+          return Promise.resolve({ data: { id: 'n2', message: 'Mess 2 Notice' } })
+        })
+      }
+      return chain
+    })
+    mockRpc.mockResolvedValue({ data: null })
+
+    let latestState: ReturnType<typeof useDashboardData> | null = null
+    function Probe({ mid }: { mid: string }) {
+      latestState = useDashboardData('u1', 'Siam', mid)
+      return null
+    }
+
+    act(() => {
+      root.render(<Probe mid="m1" />)
+    })
+    act(() => {
+      root.render(<Probe mid="m2" />)
+    })
+
+    await vi.waitFor(() => {
+      expect(latestState!.dataLoaded).toBe(true)
+      expect(latestState!.notice?.message).toBe('Mess 2 Notice')
+    })
+
+    // Resolve stale m1 request late — must NOT overwrite m2's notice
+    await act(async () => {
+      resolveM1Notice({ data: { id: 'n1', message: 'Stale Mess 1 Notice' } })
+      await Promise.resolve()
+    })
+
+    expect(latestState!.notice?.message).toBe('Mess 2 Notice')
   })
 })

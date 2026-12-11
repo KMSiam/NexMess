@@ -1,7 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { executeProposedAiAction, type ExecuteAiActionContext } from '../executeAiAction'
+import { sendPushToUser } from '../push'
 
-const { rpcMock, upsertMock, deleteMock, fromMock } = vi.hoisted(() => ({
+const { rpcMock, upsertMock, deleteMock, invokeMock, fromMock } = vi.hoisted(() => ({
   rpcMock: vi.fn(async () => ({ error: null })),
   upsertMock: vi.fn(async () => ({ error: null })),
   deleteMock: vi.fn(() => ({
@@ -9,6 +10,7 @@ const { rpcMock, upsertMock, deleteMock, fromMock } = vi.hoisted(() => ({
       eq: async () => ({ error: null }),
     }),
   })),
+  invokeMock: vi.fn(async () => ({ data: { sent: 1 }, error: null })),
   fromMock: vi.fn(),
 }))
 
@@ -16,6 +18,9 @@ vi.mock('../supabase', () => ({
   supabase: {
     rpc: rpcMock,
     from: fromMock,
+    functions: {
+      invoke: invokeMock,
+    },
   },
 }))
 
@@ -36,6 +41,8 @@ describe('executeProposedAiAction security & cutoff guards', () => {
   beforeEach(() => {
     rpcMock.mockClear()
     upsertMock.mockClear()
+    invokeMock.mockReset()
+    invokeMock.mockImplementation(async () => ({ data: { sent: 1 }, error: null }))
     fromMock.mockReset()
     fromMock.mockImplementation(() => ({
       select: () => ({
@@ -157,5 +164,181 @@ describe('executeProposedAiAction security & cutoff guards', () => {
     expect(res.ok).toBe(true)
     expect(upsertMock).not.toHaveBeenCalled()
     expect(deleteMock).not.toHaveBeenCalled()
+  })
+
+  it('aborts manager toggle_meal override if fetching existing meal fails and sanitizes error', async () => {
+    fromMock.mockImplementation(() => ({
+      select: () => ({
+        eq: () => ({
+          eq: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: null,
+                error: {
+                  code: '42P01',
+                  message: 'relation "public.meals" does not exist',
+                },
+              }),
+            }),
+          }),
+        }),
+      }),
+    }))
+
+    const res = await executeProposedAiAction(
+      {
+        id: 'act-5',
+        type: 'toggle_meal',
+        status: 'ready',
+        label: 'Manager Meal Override',
+        summary: 'Siam · 2024-01-01',
+        payload: {
+          targetUserId: 'u-1',
+          targetUsername: 'Siam',
+          isOverride: true,
+          date: '2024-01-01',
+          lunch: true,
+        },
+      },
+      baseCtx
+    )
+
+    expect(res.ok).toBe(false)
+    if (!res.ok) {
+      expect(res.error).not.toContain('public.meals')
+      expect(res.error).toBe('The requested service resource is temporarily unavailable.')
+    }
+    expect(rpcMock).not.toHaveBeenCalled()
+  })
+
+  it('inserts new notice first and deactivates older notices excluding new id, checking errors', async () => {
+    const callOrder: string[] = []
+    let capturedNeq: [string, unknown] | null = null
+
+    fromMock.mockImplementation(() => ({
+      insert: () => ({
+        select: () => ({
+          single: async () => {
+            callOrder.push('insert')
+            return { data: { id: 'notice-new-1' }, error: null }
+          },
+        }),
+      }),
+      update: () => ({
+        eq: () => ({
+          eq: () => ({
+            neq: async (col: string, val: unknown) => {
+              callOrder.push('deactivate')
+              capturedNeq = [col, val]
+              return { error: null }
+            },
+          }),
+        }),
+      }),
+    }))
+
+    const okRes = await executeProposedAiAction(
+      {
+        id: 'act-6',
+        type: 'post_notice',
+        status: 'ready',
+        label: 'Post Notice Board Alert',
+        summary: 'Pay rent by 5th',
+        payload: { message: 'Pay rent by 5th' },
+      },
+      baseCtx
+    )
+
+    expect(okRes).toEqual({ ok: true, message: 'Notice posted to the Notice Board.' })
+    expect(callOrder).toEqual(['insert', 'deactivate'])
+    expect(capturedNeq).toEqual(['id', 'notice-new-1'])
+
+    // If insert fails, older notices must NOT be deactivated and raw RLS error is sanitized
+    const updateSpy = vi.fn()
+    fromMock.mockImplementation(() => ({
+      insert: () => ({
+        select: () => ({
+          single: async () => ({
+            data: null,
+            error: {
+              code: '42501',
+              message: 'new row violates row-level security policy for table "notices"',
+            },
+          }),
+        }),
+      }),
+      update: updateSpy,
+    }))
+
+    const failInsertRes = await executeProposedAiAction(
+      {
+        id: 'act-7',
+        type: 'post_notice',
+        status: 'ready',
+        label: 'Post Notice Board Alert',
+        summary: 'Test',
+        payload: { message: 'Test' },
+      },
+      baseCtx
+    )
+
+    expect(failInsertRes).toEqual({
+      ok: false,
+      error: 'You do not have permission to perform this action.',
+    })
+    expect(updateSpy).not.toHaveBeenCalled()
+
+    // If deactivate fails after insert, return sanitized error
+    fromMock.mockImplementation(() => ({
+      insert: () => ({
+        select: () => ({
+          single: async () => ({ data: { id: 'notice-new-2' }, error: null }),
+        }),
+      }),
+      update: () => ({
+        eq: () => ({
+          eq: () => ({
+            neq: async () => ({
+              error: { message: 'violates row-level security policy on notices' },
+            }),
+          }),
+        }),
+      }),
+    }))
+
+    const failDeactivateRes = await executeProposedAiAction(
+      {
+        id: 'act-8',
+        type: 'post_notice',
+        status: 'ready',
+        label: 'Post Notice Board Alert',
+        summary: 'Test 2',
+        payload: { message: 'Test 2' },
+      },
+      baseCtx
+    )
+    expect(failDeactivateRes).toEqual({
+      ok: false,
+      error: 'You do not have permission to perform this action.',
+    })
+  })
+
+  it('sanitizes edge function errors thrown from sendPushToUser', async () => {
+    invokeMock.mockResolvedValueOnce({
+      data: null,
+      error: {
+        message: 'Edge Function returned a non-2xx status code',
+        context: {
+          text: async () =>
+            JSON.stringify({
+              error: 'SELECT * FROM push_subscriptions failed on postgres host db.supabase.co',
+            }),
+        },
+      },
+    } as never)
+
+    await expect(sendPushToUser('u-2', 'Test', 'Body')).rejects.toThrow(
+      'Failed to send push notification.'
+    )
   })
 })

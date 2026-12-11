@@ -174,7 +174,7 @@ export default function PushNotificationSection({
           <div className="border-nex-warning/25 bg-nex-warning-light/60 text-nex-warning flex gap-3 rounded-xl border p-4">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
             <div>
-              <p className="text-xs font-semibold">{t('settings.pushSection.iosTitle')}</p>
+              <p className="text-nex-warning text-xs font-semibold">{t('settings.pushSection.iosTitle')}</p>
               <p className="text-nex-muted mt-1 text-[11px] leading-relaxed">
                 {t('settings.pushSection.iosDesc')}
               </p>
@@ -187,7 +187,7 @@ export default function PushNotificationSection({
           <div className="border-nex-danger/25 bg-nex-danger-light/70 text-nex-danger flex gap-3 rounded-xl border p-4">
             <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" />
             <div>
-              <p className="text-xs font-semibold">{t('settings.pushSection.blockedTitle')}</p>
+              <p className="text-nex-danger text-xs font-semibold">{t('settings.pushSection.blockedTitle')}</p>
               <p className="text-nex-muted mt-1 text-[11px] leading-relaxed">
                 {t('settings.pushSection.blockedDesc')}
               </p>

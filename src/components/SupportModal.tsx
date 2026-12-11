@@ -22,6 +22,11 @@ export default function SupportModal({ isOpen, onClose }: SupportModalProps) {
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   const modalRef = useRef<HTMLDivElement>(null)
+  const onCloseRef = useRef(onClose)
+
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
 
   useEffect(() => {
     if (!isOpen) return
@@ -30,12 +35,18 @@ export default function SupportModal({ isOpen, onClose }: SupportModalProps) {
   }, [isOpen, profile?.username, user?.email])
 
   useEffect(() => {
+    if (!isOpen) return
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') onCloseRef.current()
     }
     window.addEventListener('keydown', handleEscape)
-    return () => window.removeEventListener('keydown', handleEscape)
-  }, [onClose])
+    return () => {
+      window.removeEventListener('keydown', handleEscape)
+      document.body.style.overflow = prevOverflow
+    }
+  }, [isOpen])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -104,9 +115,12 @@ export default function SupportModal({ isOpen, onClose }: SupportModalProps) {
             exit={{ opacity: 0, y: 20, scale: 0.95 }}
             transition={{ type: 'spring', damping: 25, stiffness: 300 }}
             ref={modalRef}
-            className="bg-nex-surface border-nex-border fixed right-6 bottom-24 z-50 flex w-[calc(100vw-3rem)] max-w-sm flex-col overflow-hidden rounded-2xl border shadow-2xl"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('support.title')}
+            className="bg-nex-surface border-nex-border fixed right-6 bottom-24 z-50 flex max-h-[85dvh] w-[calc(100vw-3rem)] max-w-sm flex-col overflow-y-auto rounded-2xl border shadow-2xl"
           >
-            <div className="border-nex-border bg-nex-bg/50 flex items-center justify-between border-b p-4">
+            <div className="border-nex-border bg-nex-bg/50 flex shrink-0 items-center justify-between border-b p-4">
               <div className="flex items-center gap-2">
                 <div className="bg-nex-primary/10 flex h-8 w-8 items-center justify-center rounded-full">
                   <MessageCircle className="text-nex-primary h-4 w-4" />

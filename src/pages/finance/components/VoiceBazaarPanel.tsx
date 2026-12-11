@@ -454,7 +454,7 @@ export default function VoiceBazaarPanel({
           onChange={(e) => setNoteText(e.target.value)}
           disabled={recording || parsing}
           placeholder={t('finance.voice.textPlaceholder')}
-          className="nex-input flex-1 py-1.5 text-xs"
+          className="nex-input flex-1 py-1.5 text-base sm:text-xs"
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault()

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { AlertTriangle, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -27,7 +27,7 @@ const variantStyles = {
     btn: 'nex-btn-primary',
   },
   info: {
-    icon: 'bg-nex-primary-light text-nex-primary',
+    icon: 'bg-nex-primary-light text-nex-primary-ink',
     btn: 'nex-btn-primary',
   },
 }
@@ -51,6 +51,41 @@ export default function ConfirmDialog({
   const styles = variantStyles[variant]
   const needsInput = Boolean(confirmInput)
   const inputMatches = !needsInput || inputValue === confirmInput
+  const titleId = useId()
+  const descId = useId()
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const onCancelRef = useRef(onCancel)
+
+  useEffect(() => {
+    onCancelRef.current = onCancel
+  }, [onCancel])
+
+  useEffect(() => {
+    if (!open) {
+      setInputValue('')
+      return
+    }
+    const previousActive = document.activeElement as HTMLElement | null
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+
+    if (!needsInput) {
+      dialogRef.current?.focus()
+    }
+
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setInputValue('')
+        onCancelRef.current()
+      }
+    }
+    window.addEventListener('keydown', handleEscape)
+    return () => {
+      window.removeEventListener('keydown', handleEscape)
+      document.body.style.overflow = prevOverflow
+      previousActive?.focus?.()
+    }
+  }, [open, needsInput])
 
   const handleConfirm = () => {
     if (!inputMatches) return
@@ -85,7 +120,13 @@ export default function ConfirmDialog({
             className="fixed inset-0 z-50 flex items-center justify-center p-4"
           >
             <div
-              className="nex-card w-full max-w-md p-6 shadow-xl"
+              ref={dialogRef}
+              tabIndex={-1}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby={titleId}
+              aria-describedby={descId}
+              className="nex-card max-h-[90dvh] w-full max-w-md overflow-y-auto p-6 shadow-xl outline-none"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Header */}
@@ -96,8 +137,12 @@ export default function ConfirmDialog({
                   <AlertTriangle className="h-5 w-5" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <h3 className="text-nex-text text-lg font-semibold">{title}</h3>
-                  <p className="text-nex-muted mt-1 text-sm leading-relaxed">{message}</p>
+                  <h3 id={titleId} className="text-nex-text text-lg font-semibold">
+                    {title}
+                  </h3>
+                  <p id={descId} className="text-nex-muted mt-1 text-sm leading-relaxed">
+                    {message}
+                  </p>
                 </div>
                 <button
                   type="button"

@@ -84,7 +84,7 @@ function ChatBubble({
               {isAi ? 'NexMessAI' : sender?.username}
             </p>
             {isAi && (
-              <span className="bg-nex-primary-light text-nex-primary rounded-full px-1.5 py-0.2 text-[9px] font-bold dark:text-emerald-400">
+              <span className="bg-nex-primary-light text-nex-primary-ink rounded-full px-1.5 py-0.2 text-[9px] font-bold">
                 AI
               </span>
             )}
@@ -97,10 +97,16 @@ function ChatBubble({
               isOwn
                 ? 'bg-nex-primary rounded-br-sm whitespace-pre-wrap text-white'
                 : isAi
-                  ? 'bg-nex-surface border-nex-border border-l-nex-primary rounded-bl-sm border border-l-4 shadow-xs'
+                  ? 'bg-nex-surface border-nex-border relative overflow-hidden rounded-bl-sm border pl-4 shadow-xs'
                   : 'bg-nex-elevated text-nex-text border-nex-border/50 rounded-bl-sm border whitespace-pre-wrap'
             }`}
           >
+            {isAi && (
+              <span
+                aria-hidden="true"
+                className="bg-nex-primary absolute inset-y-2 left-1.5 w-[3px] rounded-full"
+              />
+            )}
             {msg.message_type === 'image' && isSafeHttpUrl(msg.text) ? (
               <a
                 href={msg.text}
@@ -170,7 +176,7 @@ function ChatBubble({
                 }
                 className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-xs ${
                   data.userReacted
-                    ? 'bg-nex-primary-light border-nex-primary/30 text-nex-primary'
+                    ? 'bg-nex-primary-light border-nex-primary/30 text-nex-primary-ink'
                     : 'bg-nex-elevated border-nex-border text-nex-text'
                 } hover:bg-nex-hover transition-colors`}
               >

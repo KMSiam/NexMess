@@ -43,7 +43,7 @@ export default function MessDetailsSection({
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const input = e.target
     const file = input.files?.[0]
-    if (!file || !currentMess?.id) return
+    if (!file || !currentMess?.id || !isManager) return
 
     setUploading(true)
     try {
@@ -112,7 +112,7 @@ export default function MessDetailsSection({
   }
 
   const handleSave = async () => {
-    if (!currentMess?.id) return
+    if (!currentMess?.id || !isManager) return
 
     // 1. Strict Schema Validation
     const validation = validateForm(updateMessDetailsSchema, {
@@ -150,8 +150,9 @@ export default function MessDetailsSection({
         <h3 className="text-nex-text text-lg font-semibold">{t('settings.messSection.title')}</h3>
         {isManager && !isEditing && (
           <button
+            type="button"
             onClick={() => setIsEditing(true)}
-            className="text-nex-primary text-sm font-medium transition-all hover:underline"
+            className="text-nex-primary-ink text-sm font-medium transition-all hover:underline"
           >
             {t('common.edit')}
           </button>

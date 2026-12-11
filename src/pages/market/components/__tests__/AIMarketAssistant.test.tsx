@@ -6,7 +6,17 @@ import AIMarketAssistant from '../AIMarketAssistant'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-const { storedRows, selectMock, insertMock, deleteMock, eqCalls, callAssistantMock } = vi.hoisted(() => {
+const {
+  storedRows,
+  selectMock,
+  insertMock,
+  deleteMock,
+  eqCalls,
+  callAssistantMock,
+  executeActionMock,
+  toastErrorMock,
+  messState,
+} = vi.hoisted(() => {
   const rows: Array<Record<string, unknown>> = []
   return {
     storedRows: rows,
@@ -58,8 +68,27 @@ const { storedRows, selectMock, insertMock, deleteMock, eqCalls, callAssistantMo
         ],
       }
     }),
+    executeActionMock: vi.fn(async () => ({
+      ok: true as const,
+      message: 'Meal updated',
+    })),
+    toastErrorMock: vi.fn(),
+    messState: {
+      currentMess: {
+        id: '11111111-1111-1111-1111-111111111111',
+        name: 'GreenLeaf Mess',
+        location: 'Dhanmondi, Dhaka',
+      },
+    },
   }
 })
+
+vi.mock('react-hot-toast', () => ({
+  default: {
+    error: toastErrorMock,
+    success: vi.fn(),
+  },
+}))
 
 vi.mock('../../../../stores/authStore', () => ({
   useAuthStore: () => ({
@@ -71,11 +100,7 @@ vi.mock('../../../../stores/authStore', () => ({
 
 vi.mock('../../../../stores/messStore', () => ({
   useMessStore: () => ({
-    currentMess: {
-      id: '11111111-1111-1111-1111-111111111111',
-      name: 'GreenLeaf Mess',
-      location: 'Dhanmondi, Dhaka',
-    },
+    currentMess: messState.currentMess,
     members: [
       {
         user_id: 'u-1',
@@ -94,6 +119,10 @@ vi.mock('../../../../lib/aiAssistant', async (importOriginal) => {
     callMarketAssistant: callAssistantMock,
   }
 })
+
+vi.mock('../../../../lib/executeAiAction', () => ({
+  executeProposedAiAction: executeActionMock,
+}))
 
 vi.mock('../../../../lib/supabase', () => {
   const buildSelectChain = () => {
@@ -146,10 +175,17 @@ describe('AIMarketAssistant Dual Chat (Shared Mess vs Personal)', () => {
   beforeEach(() => {
     storedRows.length = 0
     eqCalls.length = 0
+    messState.currentMess = {
+      id: '11111111-1111-1111-1111-111111111111',
+      name: 'GreenLeaf Mess',
+      location: 'Dhanmondi, Dhaka',
+    }
     selectMock.mockClear()
     insertMock.mockClear()
     deleteMock.mockClear()
     callAssistantMock.mockClear()
+    executeActionMock.mockClear()
+    toastErrorMock.mockClear()
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
@@ -227,5 +263,122 @@ describe('AIMarketAssistant Dual Chat (Shared Mess vs Personal)', () => {
     )
     expect(container.querySelector('[data-testid="ai-action-card-toggle_meal"]')).toBeTruthy()
     expect(container.querySelector('[data-testid="clear-personal-ai-btn"]')).toBeTruthy()
+  })
+
+  it('ignores in-flight handleSend response after switching messes', async () => {
+    let resolveAssistant!: (val: Awaited<ReturnType<typeof callAssistantMock>>) => void
+    callAssistantMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveAssistant = resolve
+        })
+    )
+
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <AIMarketAssistant />
+        </MemoryRouter>
+      )
+    })
+
+    const input = container.querySelector('#ai-chat-input') as HTMLTextAreaElement
+    const form = input.closest('form')!
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set
+      setter?.call(input, 'Egg price today?')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+
+    // Switch to another mess while callMarketAssistant is still in flight
+    messState.currentMess = {
+      id: '22222222-2222-2222-2222-222222222222',
+      name: 'BlueSky Mess',
+      location: 'Banani, Dhaka',
+    }
+    storedRows.length = 0
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <AIMarketAssistant />
+        </MemoryRouter>
+      )
+    })
+
+    await act(async () => {
+      resolveAssistant({
+        text: 'Old mess leaked AI reply',
+        savedMessageId: 'ai-leaked-1',
+        proposed_actions: [
+          {
+            id: 'act-leaked',
+            type: 'toggle_meal',
+            status: 'ready',
+            label: 'Leaked Action',
+            summary: 'Should never render in BlueSky Mess',
+            payload: {
+              targetUserId: 'u-1',
+              targetUsername: 'Siam',
+              isOverride: false,
+              date: '2026-12-11',
+              dinner: true,
+            },
+          },
+        ],
+      })
+    })
+
+    expect(container.textContent).not.toContain('Old mess leaked AI reply')
+    expect(container.querySelector('[data-testid="ai-action-card-toggle_meal"]')).toBeNull()
+  })
+
+  it('sanitizes action execution errors via sanitizeAppError before toasting', async () => {
+    executeActionMock.mockResolvedValueOnce({
+      ok: false as never,
+      message: '',
+      error: 'new row violates row-level security policy for table "meals"',
+    } as never)
+
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <AIMarketAssistant />
+        </MemoryRouter>
+      )
+    })
+
+    const tabs = Array.from(container.querySelectorAll('[role="tab"]'))
+    const personalTab = tabs.find((el) => el.textContent?.includes('Personal'))
+    await act(async () => {
+      personalTab!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+
+    const input = container.querySelector('#ai-chat-input') as HTMLTextAreaElement
+    const form = input.closest('form')!
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set
+      setter?.call(input, 'ajk rater meal ta add koro')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+
+    const cardButtons = container.querySelectorAll(
+      '[data-testid="ai-action-card-toggle_meal"] button'
+    )
+    const confirmBtn = cardButtons[cardButtons.length - 1] as HTMLButtonElement | undefined
+    expect(confirmBtn).toBeTruthy()
+
+    await act(async () => {
+      confirmBtn!.click()
+    })
+
+    expect(toastErrorMock).toHaveBeenCalledWith('Could not apply action.')
   })
 })

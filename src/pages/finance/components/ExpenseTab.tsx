@@ -60,19 +60,22 @@ export default function ExpenseTab({
     if (!amount || amount <= 0) return
     setLoading(true)
 
-    if (editingExpenseId) {
-      await onUpdateExpense(editingExpenseId, amount, expCategory, expDesc)
-      setEditingExpenseId(null)
-    } else {
-      await onAddExpense(amount, expCategory, expDesc, expFile)
-    }
+    try {
+      if (editingExpenseId) {
+        await onUpdateExpense(editingExpenseId, amount, expCategory, expDesc)
+        setEditingExpenseId(null)
+      } else {
+        await onAddExpense(amount, expCategory, expDesc, expFile)
+      }
 
-    setShowAddExpense(false)
-    setExpAmount('')
-    setExpDesc('')
-    setExpCategory('bazaar')
-    setExpFile(null)
-    setLoading(false)
+      setShowAddExpense(false)
+      setExpAmount('')
+      setExpDesc('')
+      setExpCategory('bazaar')
+      setExpFile(null)
+    } finally {
+      setLoading(false)
+    }
   }
 
   const startEdit = (exp: Expense) => {
@@ -116,9 +119,12 @@ export default function ExpenseTab({
   const confirmDelete = async () => {
     if (!deleteExpenseId) return
     setLoading(true)
-    await onDeleteExpense(deleteExpenseId)
-    setDeleteExpenseId(null)
-    setLoading(false)
+    try {
+      await onDeleteExpense(deleteExpenseId)
+      setDeleteExpenseId(null)
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
@@ -286,35 +292,37 @@ export default function ExpenseTab({
             return (
               <div
                 key={exp.id}
-                className="hover:bg-nex-hover flex items-center justify-between px-5 py-3 transition-colors"
+                className="hover:bg-nex-hover flex items-center justify-between gap-3 px-5 py-3 transition-colors"
               >
-                <div className="flex items-center gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
                   <div
                     className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${meta.bgClass}`}
                   >
                     <CategoryIcon className={`h-4 w-4 ${meta.textClass}`} />
                   </div>
-                <div>
-                  <p className="text-nex-text flex items-center gap-2 text-sm font-medium">
-                    {exp.description || t(`finance.categories.${exp.category}`, { defaultValue: exp.category })}
-                    {exp.receipt_url && isSafeHttpUrl(exp.receipt_url) && (
-                      <a
-                        href={exp.receipt_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        title="View Receipt"
-                        className="text-nex-primary-ink transition-colors hover:underline"
-                      >
-                        <Receipt className="h-3.5 w-3.5" />
-                      </a>
-                    )}
-                  </p>
-                  <p className="text-nex-muted text-xs">
-                    {formatLocalizedDate(exp.date, 'MMM d')} · {(exp as any).profiles?.username}
-                  </p>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <p className="text-nex-text truncate text-sm font-medium">
+                        {exp.description || t(`finance.categories.${exp.category}`, { defaultValue: exp.category })}
+                      </p>
+                      {exp.receipt_url && isSafeHttpUrl(exp.receipt_url) && (
+                        <a
+                          href={exp.receipt_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          title="View Receipt"
+                          className="text-nex-primary-ink shrink-0 transition-colors hover:underline"
+                        >
+                          <Receipt className="h-3.5 w-3.5" />
+                        </a>
+                      )}
+                    </div>
+                    <p className="text-nex-muted truncate text-xs">
+                      {formatLocalizedDate(exp.date, 'MMM d')} · {(exp as any).profiles?.username}
+                    </p>
+                  </div>
                 </div>
-              </div>
-              <div className="flex items-center gap-3">
+                <div className="flex shrink-0 items-center gap-3">
                 <p className="text-nex-text text-sm font-semibold">
                   {formatCurrency(Number(exp.amount))}
                 </p>

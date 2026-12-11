@@ -66,16 +66,12 @@ export default function DashboardPage() {
 
   // Emergency Contact Delete Dialog State
   const [deleteEcId, setDeleteEcId] = useState<string | null>(null)
+  const [cancelingMessId, setCancelingMessId] = useState<string | null>(null)
 
   const isManager = isApprovedManager(members, profile?.id)
 
   const handleSaveNotice = async (text: string) => {
-    if (!currentMess?.id || !profile?.id) return
-
-    // Deactivate any existing notice first
-    if (notice) {
-      await supabase.from('notices').update({ is_active: false }).eq('id', notice.id)
-    }
+    if (!currentMess?.id || !profile?.id || !isManager) return
 
     const { data, error } = await supabase
       .from('notices')
@@ -87,43 +83,63 @@ export default function DashboardPage() {
       .select('id, message')
       .single()
 
-    if (error) {
-      toast.error('Failed to post notice')
+    if (error || !data) {
+      toast.error(sanitizeAppError(error, 'Failed to post notice'))
+      return
+    }
+
+    const { error: deactivateError } = await supabase
+      .from('notices')
+      .update({ is_active: false })
+      .eq('mess_id', currentMess.id)
+      .eq('is_active', true)
+      .neq('id', data.id)
+
+    if (deactivateError) {
+      toast.error(sanitizeAppError(deactivateError, 'Notice posted, but failed to deactivate previous notice'))
     } else {
       toast.success('Notice posted!')
-      setNotice(data)
-      // Create in-app + push notifications for all approved mess members
-      const memberIds = members
-        .filter((m) => m.status === 'approved' && m.user_id !== profile.id)
-        .map((m) => m.user_id)
-      if (memberIds.length > 0) {
-        void createNotifications(
-          memberIds.map((uid) => ({
-            user_id: uid,
-            mess_id: currentMess.id,
-            type: 'notice_posted',
-            title: `📢 ${currentMess.name}`,
-            body: text,
-            url: '/dashboard',
-            metadata: {
-              mess_name: currentMess.name,
-              notice_id: data.id,
-            },
-          }))
-        )
-      }
+    }
+
+    setNotice(data)
+    // Create in-app + push notifications for all approved mess members
+    const memberIds = members
+      .filter((m) => m.status === 'approved' && m.user_id !== profile.id)
+      .map((m) => m.user_id)
+    if (memberIds.length > 0) {
+      void createNotifications(
+        memberIds.map((uid) => ({
+          user_id: uid,
+          mess_id: currentMess.id,
+          type: 'notice_posted',
+          title: `📢 ${currentMess.name}`,
+          body: text,
+          url: '/dashboard',
+          metadata: {
+            mess_name: currentMess.name,
+            notice_id: data.id,
+          },
+        }))
+      )
     }
   }
 
   const handleDismissNotice = async () => {
-    if (!notice) return
-    await supabase.from('notices').update({ is_active: false }).eq('id', notice.id)
+    if (!notice || !isManager) return
+    const { error } = await supabase
+      .from('notices')
+      .update({ is_active: false })
+      .eq('id', notice.id)
+    if (error) {
+      toast.error(sanitizeAppError(error, 'Failed to remove notice'))
+      return
+    }
     setNotice(null)
     toast.success('Notice removed')
   }
 
   const handleAddEC = async (name: string, phone: string) => {
-    if (!currentMess?.id) return
+    if (!currentMess?.id || !isManager) return
 
     const { data, error } = await supabase
       .from('emergency_contacts')
@@ -135,8 +151,8 @@ export default function DashboardPage() {
       .select('id, name, phone')
       .single()
 
-    if (error) {
-      toast.error('Failed to add contact')
+    if (error || !data) {
+      toast.error(sanitizeAppError(error, 'Failed to add contact'))
     } else {
       toast.success('Contact added!')
       setEmergencyContacts((prev) => [...prev, data])
@@ -144,8 +160,12 @@ export default function DashboardPage() {
   }
 
   const confirmDeleteEC = async () => {
-    if (!deleteEcId) return
-    await supabase.from('emergency_contacts').delete().eq('id', deleteEcId)
+    if (!deleteEcId || !isManager) return
+    const { error } = await supabase.from('emergency_contacts').delete().eq('id', deleteEcId)
+    if (error) {
+      toast.error(sanitizeAppError(error, 'Failed to remove contact'))
+      return
+    }
     setEmergencyContacts((prev) => prev.filter((ec) => ec.id !== deleteEcId))
     setDeleteEcId(null)
     toast.success('Contact removed')
@@ -288,13 +308,21 @@ export default function DashboardPage() {
                   </div>
                 </div>
                 <button
-                  onClick={() => {
-                    if (profile?.id) {
-                      cancelJoinRequest(req.mess_id, profile.id)
+                  type="button"
+                  disabled={cancelingMessId === req.mess_id}
+                  onClick={async () => {
+                    if (!profile?.id || cancelingMessId) return
+                    setCancelingMessId(req.mess_id)
+                    try {
+                      await cancelJoinRequest(req.mess_id, profile.id)
                       toast.success('Request canceled')
+                    } catch (err: unknown) {
+                      toast.error(sanitizeAppError(err, 'Failed to cancel request'))
+                    } finally {
+                      setCancelingMessId(null)
                     }
                   }}
-                  className="bg-nex-danger-light text-nex-danger rounded-xl px-3.5 py-2 text-xs font-semibold transition-all duration-200 hover:bg-rose-600 hover:text-white"
+                  className="bg-nex-danger-light text-nex-danger rounded-xl px-3.5 py-2 text-xs font-semibold transition-all duration-200 hover:bg-rose-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {t('common.cancel')}
                 </button>

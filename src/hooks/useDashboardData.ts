@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import { dhakaToday, dhakaTomorrow, getMealRoutineDow } from '../lib/utils'
+import { sanitizeAppError } from '../lib/errorHandler'
 import { useRealtimeTable } from './useRealtimeTable'
 
 export interface DashboardMeals {
@@ -60,6 +61,7 @@ interface UseDashboardDataReturn {
   notice: DashboardNotice | null
   emergencyContacts: EmergencyContact[]
   dataLoaded: boolean
+  error: string | null
   refetch: () => void
   // Meal mutations
   setMealsData: React.Dispatch<React.SetStateAction<DashboardMeals>>
@@ -101,6 +103,7 @@ export function useDashboardData(
   const [notice, setNotice] = useState<DashboardNotice | null>(null)
   const [emergencyContacts, setEmergencyContacts] = useState<EmergencyContact[]>([])
   const [dataLoaded, setDataLoaded] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const requestIdRef = useRef(0)
   const loadedKeyRef = useRef<string | null>(null)
   const usernameRef = useRef(username)
@@ -108,13 +111,12 @@ export function useDashboardData(
     usernameRef.current = username
   }, [username])
 
-  const today = dhakaToday()
-  const tomorrow = dhakaTomorrow()
-  const currentMonth = today.slice(0, 7)
-
   const fetchDashboardData = useCallback(async () => {
     if (!userId || !messId) return
     const requestId = ++requestIdRef.current
+    const today = dhakaToday()
+    const tomorrow = dhakaTomorrow()
+    const currentMonth = today.slice(0, 7)
 
     try {
       // Batch all independent queries with Promise.all instead of sequential awaits
@@ -201,34 +203,51 @@ export function useDashboardData(
 
       if (requestId !== requestIdRef.current) return
 
+      const errors: string[] = []
+      const recordError = (label: string, err: unknown) => {
+        const msg = sanitizeAppError(err, `Failed to load ${label}`)
+        errors.push(msg)
+        console.error(`[useDashboardData] ${label} error:`, msg)
+      }
+
       // Process Personal Meals
-      const newMeals = { ...defaultMeals }
-      myMealsRes.data?.forEach((m: Record<string, unknown>) => {
-        const key = m.date === today ? 'today' : 'tomorrow'
-        newMeals[key] = {
-          lunch: m.lunch as boolean,
-          dinner: m.dinner as boolean,
-          gl: (m.guest_lunch as number) || 0,
-          gd: (m.guest_dinner as number) || 0,
-        }
-      })
-      setMealsData(newMeals)
+      if (myMealsRes.error) {
+        recordError('personal meals', myMealsRes.error)
+      } else {
+        const newMeals = { ...defaultMeals }
+        myMealsRes.data?.forEach((m: Record<string, unknown>) => {
+          const key = m.date === today ? 'today' : 'tomorrow'
+          newMeals[key] = {
+            lunch: m.lunch as boolean,
+            dinner: m.dinner as boolean,
+            gl: (m.guest_lunch as number) || 0,
+            gd: (m.guest_dinner as number) || 0,
+          }
+        })
+        setMealsData(newMeals)
+      }
 
       // Process Cook Summary
-      const cook = { todayL: 0, todayD: 0, tomorrowL: 0, tomorrowD: 0 }
-      allMealsRes.data?.forEach((m: Record<string, unknown>) => {
-        if (m.date === today) {
-          cook.todayL += (m.lunch ? 1 : 0) + ((m.guest_lunch as number) || 0)
-          cook.todayD += (m.dinner ? 1 : 0) + ((m.guest_dinner as number) || 0)
-        } else {
-          cook.tomorrowL += (m.lunch ? 1 : 0) + ((m.guest_lunch as number) || 0)
-          cook.tomorrowD += (m.dinner ? 1 : 0) + ((m.guest_dinner as number) || 0)
-        }
-      })
-      setCookSummary(cook)
+      if (allMealsRes.error) {
+        recordError('cook summary', allMealsRes.error)
+      } else {
+        const cook = { todayL: 0, todayD: 0, tomorrowL: 0, tomorrowD: 0 }
+        allMealsRes.data?.forEach((m: Record<string, unknown>) => {
+          if (m.date === today) {
+            cook.todayL += (m.lunch ? 1 : 0) + ((m.guest_lunch as number) || 0)
+            cook.todayD += (m.dinner ? 1 : 0) + ((m.guest_dinner as number) || 0)
+          } else {
+            cook.tomorrowL += (m.lunch ? 1 : 0) + ((m.guest_lunch as number) || 0)
+            cook.tomorrowD += (m.dinner ? 1 : 0) + ((m.guest_dinner as number) || 0)
+          }
+        })
+        setCookSummary(cook)
+      }
 
       // Process Market
-      if (marketRes.data) {
+      if (marketRes.error) {
+        recordError('bazaar schedule', marketRes.error)
+      } else if (marketRes.data) {
         setIsBazaarMan(
           marketRes.data.some(
             (m: Record<string, unknown>) =>
@@ -248,34 +267,44 @@ export function useDashboardData(
       }
 
       // Unpaid Fixed Costs
-      setUnpaidFixed(fixedRes.count || 0)
+      if (fixedRes.error) {
+        recordError('unpaid fixed costs', fixedRes.error)
+      } else {
+        setUnpaidFixed(fixedRes.count || 0)
+      }
 
       // Recent Activity
-      const acts = [
-        ...(expRes.data || []).map((e: Record<string, unknown>) => ({
-          id: e.id as string,
-          text: `${(e.profiles as Record<string, unknown>)?.username} added ${e.category} expense of ৳${e.amount}`,
-          type: 'expense',
-          time: e.created_at as string,
-          username: ((e.profiles as Record<string, unknown>)?.username as string) || 'Member',
-          category: (e.category as string) || 'other',
-          amount: Number(e.amount || 0),
-        })),
-        ...(depRes.data || []).map((d: Record<string, unknown>) => ({
-          id: d.id as string,
-          text: `${(d.profiles as Record<string, unknown>)?.username} deposited ৳${d.amount}`,
-          type: 'deposit',
-          time: d.created_at as string,
-          username: ((d.profiles as Record<string, unknown>)?.username as string) || 'Member',
-          amount: Number(d.amount || 0),
-        })),
-      ]
-        .sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime())
-        .slice(0, 4)
-      setRecentActs(acts)
+      if (expRes.error) recordError('recent expenses', expRes.error)
+      if (depRes.error) recordError('recent deposits', depRes.error)
+      if (!expRes.error && !depRes.error) {
+        const acts = [
+          ...(expRes.data || []).map((e: Record<string, unknown>) => ({
+            id: e.id as string,
+            text: `${(e.profiles as Record<string, unknown>)?.username} added ${e.category} expense of ৳${e.amount}`,
+            type: 'expense',
+            time: e.created_at as string,
+            username: ((e.profiles as Record<string, unknown>)?.username as string) || 'Member',
+            category: (e.category as string) || 'other',
+            amount: Number(e.amount || 0),
+          })),
+          ...(depRes.data || []).map((d: Record<string, unknown>) => ({
+            id: d.id as string,
+            text: `${(d.profiles as Record<string, unknown>)?.username} deposited ৳${d.amount}`,
+            type: 'deposit',
+            time: d.created_at as string,
+            username: ((d.profiles as Record<string, unknown>)?.username as string) || 'Member',
+            amount: Number(d.amount || 0),
+          })),
+        ]
+          .sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime())
+          .slice(0, 4)
+        setRecentActs(acts)
+      }
 
       // Balance & Stats
-      if (balRes.data) {
+      if (balRes.error) {
+        recordError('member balance', balRes.error)
+      } else if (balRes.data) {
         const b = Array.isArray(balRes.data) ? balRes.data[0] : balRes.data
         if (b) {
           setStats({
@@ -288,11 +317,16 @@ export function useDashboardData(
       }
 
       // Notice
-      if (noticeRes.data) setNotice(noticeRes.data)
-      else setNotice(null)
+      if (noticeRes.error) {
+        recordError('notice', noticeRes.error)
+      } else {
+        setNotice(noticeRes.data ?? null)
+      }
 
       // Meal Routine
-      if (routineRes.data) {
+      if (routineRes.error) {
+        recordError('meal routine', routineRes.error)
+      } else if (routineRes.data) {
         const todayDow = getMealRoutineDow(today)
         const tomorrowDow = getMealRoutineDow(tomorrow)
         const todayR = routineRes.data.find(
@@ -311,28 +345,43 @@ export function useDashboardData(
       }
 
       // Emergency Contacts
-      if (ecRes.data) setEmergencyContacts(ecRes.data)
+      if (ecRes.error) {
+        recordError('emergency contacts', ecRes.error)
+      } else if (ecRes.data) {
+        setEmergencyContacts(ecRes.data)
+      }
+
+      setError(errors.length > 0 ? errors[0] : null)
     } catch (err) {
-      console.error('[useDashboardData] Failed to load dashboard data:', err)
+      if (requestId !== requestIdRef.current) return
+      const msg = sanitizeAppError(err, 'Failed to load dashboard data')
+      console.error('[useDashboardData] Failed to load dashboard data:', msg)
+      setError(msg)
     } finally {
       if (requestId === requestIdRef.current) {
         loadedKeyRef.current = `${userId}:${messId}`
         setDataLoaded(true)
       }
     }
-  }, [userId, messId, today, tomorrow, currentMonth])
+  }, [userId, messId])
 
   useEffect(() => {
     if (!userId || !messId) {
+      requestIdRef.current += 1
       loadedKeyRef.current = null
+      setError(null)
       setDataLoaded(false)
       return
     }
     const nextKey = `${userId}:${messId}`
     if (loadedKeyRef.current !== nextKey) {
+      setError(null)
       setDataLoaded(false)
     }
     void fetchDashboardData()
+    return () => {
+      requestIdRef.current += 1
+    }
   }, [userId, messId, fetchDashboardData])
 
   // Realtime subscriptions
@@ -363,6 +412,7 @@ export function useDashboardData(
     notice,
     emergencyContacts,
     dataLoaded,
+    error,
     refetch: fetchDashboardData,
     setMealsData,
     setNotice,

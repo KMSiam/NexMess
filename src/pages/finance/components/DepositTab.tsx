@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useCallback } from 'react'
 import { Plus, PiggyBank, CheckCircle2, Trash2, Clock, X, Filter } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { formatCurrency, formatLocalizedDate, formatNumber } from '../../../lib/utils'
@@ -37,6 +37,7 @@ export default function DepositTab({
   const [depAmount, setDepAmount] = useState('')
   const [depNote, setDepNote] = useState('')
   const [loading, setLoading] = useState(false)
+  const [confirmingId, setConfirmingId] = useState<string | null>(null)
   const [selectedMemberId, setSelectedMemberId] = useState('all')
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -44,19 +45,32 @@ export default function DepositTab({
     const amount = parseFloat(depAmount)
     if (!amount || amount <= 0 || !depUserId) return
     setLoading(true)
-    await onAddDeposit(depUserId, amount, depNote)
-    setShowAddDeposit(false)
-    setDepAmount('')
-    setDepNote('')
-    setDepUserId('')
-    setLoading(false)
+    try {
+      await onAddDeposit(depUserId, amount, depNote)
+      setShowAddDeposit(false)
+      setDepAmount('')
+      setDepNote('')
+      setDepUserId('')
+    } finally {
+      setLoading(false)
+    }
   }
 
-  const handleClose = () => {
+  const handleClose = useCallback(() => {
     setShowAddDeposit(false)
     setDepAmount('')
     setDepNote('')
     setDepUserId('')
+  }, [])
+
+  const handleConfirm = async (id: string) => {
+    if (confirmingId) return
+    setConfirmingId(id)
+    try {
+      await onConfirmDeposit(id)
+    } finally {
+      setConfirmingId(null)
+    }
   }
 
   useEffect(() => {
@@ -66,7 +80,7 @@ export default function DepositTab({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [showAddDeposit])
+  }, [showAddDeposit, handleClose])
 
   const filterMembers = useMemo(
     () => buildDepositMemberOptions(approvedMembers, deposits, t('common.member')),
@@ -143,7 +157,7 @@ export default function DepositTab({
           onClick={handleClose}
         >
           <div
-            className="nex-card animate-slide-up w-full max-w-md rounded-b-none p-5 sm:rounded-b-2xl"
+            className="nex-card animate-slide-up max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-b-none p-5 sm:rounded-b-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-4 flex items-center justify-between">
@@ -278,22 +292,22 @@ export default function DepositTab({
           filteredDeposits.map((dep) => (
             <div
               key={dep.id}
-              className="hover:bg-nex-hover flex items-center justify-between px-5 py-3 transition-colors"
+              className="hover:bg-nex-hover flex items-center justify-between gap-3 px-5 py-3 transition-colors"
             >
-              <div className="flex items-center gap-3">
-                <div className="bg-nex-success-light flex h-9 w-9 items-center justify-center rounded-lg">
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                <div className="bg-nex-success-light flex h-9 w-9 shrink-0 items-center justify-center rounded-lg">
                   <PiggyBank className="text-nex-success h-4 w-4" />
                 </div>
-                <div>
-                  <p className="text-nex-text text-sm font-medium">
+                <div className="min-w-0 flex-1">
+                  <p className="text-nex-text truncate text-sm font-medium">
                     {extractMemberUsername(dep, t('common.member'))}
                   </p>
-                  <p className="text-nex-muted text-xs">
+                  <p className="text-nex-muted truncate text-xs">
                     {formatLocalizedDate(dep.date, 'MMM d')} {dep.note && `· ${dep.note}`}
                   </p>
                 </div>
               </div>
-              <div className="flex flex-col items-end gap-1">
+              <div className="flex shrink-0 flex-col items-end gap-1">
                 <div className="flex items-center gap-2">
                   <p className="text-nex-success text-sm font-semibold">
                     {formatCurrency(Number(dep.amount))}
@@ -323,10 +337,14 @@ export default function DepositTab({
                     </span>
                     {dep.user_id === currentUserId && (
                       <button
-                        onClick={() => onConfirmDeposit(dep.id)}
-                        className="bg-nex-primary hover:bg-nex-primary-dark rounded px-2 py-0.5 text-xs font-medium text-white transition-colors"
+                        type="button"
+                        disabled={confirmingId === dep.id}
+                        onClick={() => void handleConfirm(dep.id)}
+                        className="bg-nex-primary hover:bg-nex-primary-dark rounded px-2 py-0.5 text-xs font-medium text-white transition-colors disabled:opacity-50"
                       >
-                        {t('finance.depositModal.confirmDeposit')}
+                        {confirmingId === dep.id
+                          ? t('common.saving')
+                          : t('finance.depositModal.confirmDeposit')}
                       </button>
                     )}
                   </div>

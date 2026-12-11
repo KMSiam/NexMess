@@ -211,7 +211,7 @@ export default function ProfileSection({ profile, email, onUpdate }: ProfileSect
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  className="nex-input text-sm"
+                  className="nex-input text-base sm:text-sm"
                   required
                 />
               </div>
@@ -223,7 +223,7 @@ export default function ProfileSection({ profile, email, onUpdate }: ProfileSect
                   type="tel"
                   value={contactNo}
                   onChange={(e) => setContactNo(e.target.value)}
-                  className="nex-input text-sm"
+                  className="nex-input text-base sm:text-sm"
                   placeholder="e.g., +8801700000000"
                 />
               </div>
@@ -238,7 +238,7 @@ export default function ProfileSection({ profile, email, onUpdate }: ProfileSect
                   type="tel"
                   value={emergencyContactNo}
                   onChange={(e) => setEmergencyContactNo(e.target.value)}
-                  className="nex-input text-sm"
+                  className="nex-input text-base sm:text-sm"
                   placeholder="Emergency contact (e.g. +88017...)"
                 />
               </div>
@@ -280,7 +280,7 @@ export default function ProfileSection({ profile, email, onUpdate }: ProfileSect
                       type="text"
                       value={verificationDocNo}
                       onChange={(e) => setVerificationDocNo(e.target.value)}
-                      className="nex-input text-sm"
+                      className="nex-input text-base sm:text-sm"
                       placeholder={t('settings.profileSection.docNoPlaceholder')}
                       required
                     />

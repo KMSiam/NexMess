@@ -5,6 +5,10 @@ import {
   mealCutoffCountdown,
   formatCountdownDuration,
   MEAL_CUTOFF_HOURS,
+  formatLocalizedDate,
+  parseCalendarDate,
+  dhakaDateStr,
+  getMonthBoundsDhaka,
 } from '../utils'
 import { changeLanguage } from '../i18n'
 
@@ -100,5 +104,33 @@ describe('Timezone-Aware Meal Cut-Off Engine', () => {
     await changeLanguage('bn')
     expect(formatCountdownDuration(2, 15)).toBe('২ ঘঃ ১৫ মিঃ')
     await changeLanguage('en')
+  })
+
+  it('parses YYYY-MM-DD as local calendar dates in formatLocalizedDate', () => {
+    const parsed = parseCalendarDate('2026-12-01')
+    expect(parsed.getFullYear()).toBe(2026)
+    expect(parsed.getMonth()).toBe(11)
+    expect(parsed.getDate()).toBe(1)
+
+    expect(formatLocalizedDate('2026-12-01', 'MMMM yyyy')).toBe('December 2026')
+    expect(formatLocalizedDate('2026-12-01', 'MMM d')).toBe('Dec 1')
+  })
+
+  it('computes Dhaka date strings and month bounds accurately across UTC midnight', () => {
+    // 19:00 UTC on Nov 30 = 01:00 BST on Dec 1
+    expect(dhakaDateStr('2026-11-30T19:00:00.000Z')).toBe('2026-12-01')
+    // 17:59 UTC on Nov 30 = 23:59 BST on Nov 30
+    expect(dhakaDateStr('2026-11-30T17:59:59.000Z')).toBe('2026-11-30')
+
+    expect(getMonthBoundsDhaka('2024-02')).toEqual({
+      currentMonth: '2024-02',
+      monthStart: '2024-02-01',
+      monthEnd: '2024-02-29',
+    })
+    expect(getMonthBoundsDhaka('2026-12')).toEqual({
+      currentMonth: '2026-12',
+      monthStart: '2026-12-01',
+      monthEnd: '2026-12-31',
+    })
   })
 })

@@ -227,6 +227,9 @@ export default function AIMarketAssistant() {
       return
     }
 
+    const targetMessId = currentMess.id
+    const targetUserId = user.id
+    const sessionKey = `${targetMessId}:${targetUserId}`
     const userMessageText = textToSend.trim()
     setInputText('')
 
@@ -237,9 +240,9 @@ export default function AIMarketAssistant() {
       is_ai: false,
       is_daily_update: false,
       visibility: targetScope,
-      owner_id: targetScope === 'personal' ? user.id : null,
+      owner_id: targetScope === 'personal' ? targetUserId : null,
       created_at: new Date().toISOString(),
-      sender_id: user.id,
+      sender_id: targetUserId,
       profiles: {
         username: profile?.username || 'Member',
         avatar_url: profile?.avatar_url || null,
@@ -257,19 +260,20 @@ export default function AIMarketAssistant() {
 
     try {
       const { error: insertErr } = await supabase.from('market_chat_messages').insert({
-        mess_id: currentMess.id,
-        sender_id: user.id,
+        mess_id: targetMessId,
+        sender_id: targetUserId,
         text: userMessageText,
         is_ai: false,
         is_daily_update: false,
         visibility: targetScope,
-        owner_id: targetScope === 'personal' ? user.id : null,
+        owner_id: targetScope === 'personal' ? targetUserId : null,
       })
+      if (activeSessionKeyRef.current !== sessionKey) return
       if (insertErr) throw insertErr
 
       const res = await callMarketAssistant<MarketAssistantChatResponse>(
         {
-          mess_id: currentMess.id,
+          mess_id: targetMessId,
           message: userMessageText,
           action: 'chat',
           scope: targetScope,
@@ -278,6 +282,7 @@ export default function AIMarketAssistant() {
         },
         session.access_token
       )
+      if (activeSessionKeyRef.current !== sessionKey) return
 
       const aiMessageId = res.savedMessageId || `temp-ai-${crypto.randomUUID()}`
 
@@ -299,7 +304,7 @@ export default function AIMarketAssistant() {
               is_ai: true,
               is_daily_update: false,
               visibility: targetScope,
-              owner_id: targetScope === 'personal' ? user.id : null,
+              owner_id: targetScope === 'personal' ? targetUserId : null,
               created_at: new Date().toISOString(),
               sender_id: null,
             },
@@ -309,6 +314,7 @@ export default function AIMarketAssistant() {
 
       void fetchMessages(targetScope)
     } catch (error: unknown) {
+      if (activeSessionKeyRef.current !== sessionKey) return
       toast.error(sanitizeAppError(error, 'Error communicating with AI assistant.'))
       console.error(error)
       setMessagesByScope((prev) => ({
@@ -316,12 +322,15 @@ export default function AIMarketAssistant() {
         [targetScope]: prev[targetScope].filter((m) => m.id !== tempId),
       }))
     } finally {
-      setLoadingByScope((prev) => ({ ...prev, [targetScope]: false }))
+      if (activeSessionKeyRef.current === sessionKey) {
+        setLoadingByScope((prev) => ({ ...prev, [targetScope]: false }))
+      }
     }
   }
 
   const handleClearPersonalChat = async () => {
     if (!currentMess?.id || !user?.id || clearingPersonal) return
+    const sessionKey = `${currentMess.id}:${user.id}`
     setClearingPersonal(true)
     try {
       const { error } = await supabase
@@ -331,11 +340,14 @@ export default function AIMarketAssistant() {
         .eq('visibility', 'personal')
         .eq('owner_id', user.id)
 
+      if (activeSessionKeyRef.current !== sessionKey) return
       if (error) throw error
       setMessagesByScope((prev) => ({ ...prev, personal: [] }))
       toast.success(t('market.ai.scopes.clearedSuccess'))
     } catch (err) {
-      toast.error(sanitizeAppError(err, 'Could not clear personal chat.'))
+      if (activeSessionKeyRef.current === sessionKey) {
+        toast.error(sanitizeAppError(err, 'Could not clear personal chat.'))
+      }
     } finally {
       setClearingPersonal(false)
       setConfirmClearOpen(false)
@@ -357,7 +369,7 @@ export default function AIMarketAssistant() {
       setAppliedActionIds((prev) => ({ ...prev, [action.id]: true }))
       toast.success(res.message)
     } else {
-      toast.error(res.error)
+      toast.error(sanitizeAppError(res.error, 'Could not apply action.'))
     }
   }
 
@@ -498,7 +510,7 @@ export default function AIMarketAssistant() {
                 {!hasLocation && (
                   <Link
                     to="/settings"
-                    className="text-nex-primary text-[11px] font-semibold hover:underline"
+                    className="text-nex-primary-ink text-[11px] font-semibold hover:underline"
                   >
                     {isBangla ? 'সেট করুন' : 'Set now'}
                   </Link>
@@ -558,7 +570,7 @@ export default function AIMarketAssistant() {
                       <s.icon className="h-3.5 w-3.5" />
                     </span>
                     <span className="flex-1 truncate">{s.label}</span>
-                    <ArrowRight className="text-nex-muted group-hover:text-nex-primary h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                    <ArrowRight className="text-nex-muted group-hover:text-nex-primary-ink h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
                   </button>
                 ))}
               </div>
@@ -705,7 +717,7 @@ export default function AIMarketAssistant() {
                   {hasLocation ? messLocation : t('market.ai.unconfigured')}
                 </span>
                 {!hasLocation && (
-                  <Link to="/settings" className="text-nex-primary font-semibold hover:underline">
+                  <Link to="/settings" className="text-nex-primary-ink font-semibold hover:underline">
                     {isBangla ? 'সেট করুন' : 'Set location'}
                   </Link>
                 )}
@@ -884,7 +896,7 @@ export default function AIMarketAssistant() {
                         <div
                           className={`w-fit max-w-full overflow-hidden rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3 ${
                             m.is_daily_update
-                              ? 'bg-nex-surface border-nex-border border-l-nex-primary border border-l-4 shadow-xs'
+                              ? 'bg-nex-surface border-nex-primary/40 ring-nex-primary/10 border ring-1 shadow-xs'
                               : m.is_ai
                                 ? 'bg-nex-surface border-nex-border rounded-tl-sm border shadow-xs'
                                 : 'rounded-br-sm bg-gradient-to-br from-[#355340] to-[#4A6D56] text-white shadow-sm'

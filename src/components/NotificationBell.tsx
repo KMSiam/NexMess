@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react'
 import { formatNumber, formatLocalizedDistance } from '../lib/utils'
+import { sanitizeAppError } from '../lib/errorHandler'
 import {
   getNotificationVisualMeta,
   localizeNotification,
@@ -70,11 +71,15 @@ export default function NotificationBell({ className }: NotificationBellProps) {
 
   const fetchUnreadCount = useCallback(async () => {
     if (!user?.id) return
-    const { count } = await supabase
+    const { count, error } = await supabase
       .from('notifications')
       .select('id', { count: 'exact', head: true })
       .eq('user_id', user.id)
       .eq('is_read', false)
+    if (error) {
+      console.error('Failed to fetch unread notification count:', error)
+      return
+    }
     if (typeof count === 'number') {
       setUnreadCount(count)
     }
@@ -82,7 +87,7 @@ export default function NotificationBell({ className }: NotificationBellProps) {
 
   const fetchInitialNotifications = useCallback(async () => {
     if (!user?.id) return
-    const [{ data }, countRes] = await Promise.all([
+    const [{ data, error }, countRes] = await Promise.all([
       supabase
         .from('notifications')
         .select(NOTIFICATION_COLUMNS)
@@ -96,7 +101,9 @@ export default function NotificationBell({ className }: NotificationBellProps) {
         .eq('is_read', false),
     ])
 
-    if (data) {
+    if (error) {
+      console.error('Failed to fetch notifications:', error)
+    } else if (data) {
       const rows = data as Notification[]
       const page = rows.slice(0, INITIAL_PAGE_SIZE)
       setNotifications(page)
@@ -104,7 +111,9 @@ export default function NotificationBell({ className }: NotificationBellProps) {
       page.forEach((n) => seenToastIdsRef.current.add(n.id))
     }
 
-    if (typeof countRes.count === 'number') {
+    if (countRes.error) {
+      console.error('Failed to fetch unread notification count:', countRes.error)
+    } else if (typeof countRes.count === 'number') {
       setUnreadCount(countRes.count)
     }
   }, [user?.id])
@@ -112,21 +121,29 @@ export default function NotificationBell({ className }: NotificationBellProps) {
   const fetchUnreadInitial = useCallback(async () => {
     if (!user?.id) return
     setLoadingUnread(true)
-    const { data } = await supabase
-      .from('notifications')
-      .select(NOTIFICATION_COLUMNS)
-      .eq('user_id', user.id)
-      .eq('is_read', false)
-      .order('created_at', { ascending: false })
-      .range(0, INITIAL_PAGE_SIZE)
+    try {
+      const { data, error } = await supabase
+        .from('notifications')
+        .select(NOTIFICATION_COLUMNS)
+        .eq('user_id', user.id)
+        .eq('is_read', false)
+        .order('created_at', { ascending: false })
+        .range(0, INITIAL_PAGE_SIZE)
 
-    if (data) {
-      const rows = data as Notification[]
-      setUnreadItems(rows.slice(0, INITIAL_PAGE_SIZE))
-      setHasMoreUnread(rows.length > INITIAL_PAGE_SIZE)
-      setUnreadLoaded(true)
+      if (error) {
+        toast.error(sanitizeAppError(error, 'Failed to load unread notifications.'))
+        return
+      }
+
+      if (data) {
+        const rows = data as Notification[]
+        setUnreadItems(rows.slice(0, INITIAL_PAGE_SIZE))
+        setHasMoreUnread(rows.length > INITIAL_PAGE_SIZE)
+        setUnreadLoaded(true)
+      }
+    } finally {
+      setLoadingUnread(false)
     }
-    setLoadingUnread(false)
   }, [user?.id])
 
   const handleFilterChange = (nextMode: 'all' | 'unread') => {
@@ -143,13 +160,18 @@ export default function NotificationBell({ className }: NotificationBellProps) {
     try {
       if (filterMode === 'unread') {
         const offset = unreadItems.length
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('notifications')
           .select(NOTIFICATION_COLUMNS)
           .eq('user_id', user.id)
           .eq('is_read', false)
           .order('created_at', { ascending: false })
           .range(offset, offset + LOAD_MORE_SIZE)
+
+        if (error) {
+          toast.error(sanitizeAppError(error, 'Failed to load more notifications.'))
+          return
+        }
 
         if (data) {
           const rows = data as Notification[]
@@ -158,12 +180,17 @@ export default function NotificationBell({ className }: NotificationBellProps) {
         }
       } else {
         const offset = notifications.length
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('notifications')
           .select(NOTIFICATION_COLUMNS)
           .eq('user_id', user.id)
           .order('created_at', { ascending: false })
           .range(offset, offset + LOAD_MORE_SIZE)
+
+        if (error) {
+          toast.error(sanitizeAppError(error, 'Failed to load more notifications.'))
+          return
+        }
 
         if (data) {
           const rows = data as Notification[]
@@ -201,12 +228,16 @@ export default function NotificationBell({ className }: NotificationBellProps) {
   const markRead = useCallback(
     async (id: string) => {
       if (!user?.id) return
-      applyReadLocally(id)
-      await supabase
+      const { error } = await supabase
         .from('notifications')
         .update({ is_read: true })
         .eq('id', id)
         .eq('user_id', user.id)
+      if (error) {
+        toast.error(sanitizeAppError(error, 'Failed to mark notification as read.'))
+        return
+      }
+      applyReadLocally(id)
     },
     [user?.id, applyReadLocally]
   )
@@ -415,47 +446,53 @@ export default function NotificationBell({ className }: NotificationBellProps) {
 
   const markAllRead = async () => {
     if (!user?.id || unreadCount === 0) return
-    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })))
-    setUnreadItems([])
-    setHasMoreUnread(false)
-    setUnreadCount(0)
-    await supabase
+    const { error } = await supabase
       .from('notifications')
       .update({ is_read: true })
       .eq('user_id', user.id)
       .eq('is_read', false)
+    if (error) {
+      toast.error(sanitizeAppError(error, 'Failed to mark notifications as read.'))
+      return
+    }
+    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })))
+    setUnreadItems([])
+    setHasMoreUnread(false)
+    setUnreadCount(0)
   }
 
   const deleteNotification = async (id: string) => {
     if (!user?.id) return
-    let removedUnread = false
-    setNotifications((prev) =>
-      prev.filter((n) => {
-        if (n.id === id) {
-          if (!n.is_read) removedUnread = true
-          return false
-        }
-        return true
-      })
-    )
-    setUnreadItems((prev) => {
-      if (prev.some((n) => n.id === id)) removedUnread = true
-      return prev.filter((n) => n.id !== id)
-    })
-    if (removedUnread) {
+    const { error } = await supabase
+      .from('notifications')
+      .delete()
+      .eq('id', id)
+      .eq('user_id', user.id)
+    if (error) {
+      toast.error(sanitizeAppError(error, 'Failed to delete notification.'))
+      return
+    }
+    const wasUnread =
+      notifications.some((n) => n.id === id && !n.is_read) || unreadItems.some((n) => n.id === id)
+    setNotifications((prev) => prev.filter((n) => n.id !== id))
+    setUnreadItems((prev) => prev.filter((n) => n.id !== id))
+    if (wasUnread) {
       setUnreadCount((prev) => Math.max(0, prev - 1))
     }
-    await supabase.from('notifications').delete().eq('id', id).eq('user_id', user.id)
   }
 
   const clearAllNotifications = async () => {
     if (!user?.id || (notifications.length === 0 && unreadCount === 0)) return
+    const { error } = await supabase.from('notifications').delete().eq('user_id', user.id)
+    if (error) {
+      toast.error(sanitizeAppError(error, 'Failed to clear notifications.'))
+      return
+    }
     setNotifications([])
     setUnreadItems([])
     setHasMoreAll(false)
     setHasMoreUnread(false)
     setUnreadCount(0)
-    await supabase.from('notifications').delete().eq('user_id', user.id)
   }
 
   return (

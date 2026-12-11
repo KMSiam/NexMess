@@ -290,7 +290,11 @@ function RenderBlock({ block }: { block: Block }) {
 
     case 'notice':
       return (
-        <div className="border-nex-border bg-nex-elevated/60 text-nex-muted my-1.5 rounded-lg border-l-2 border-l-amber-500/70 px-3 py-1.5 text-[11.5px] leading-relaxed">
+        <div className="border-nex-border/70 bg-nex-elevated/60 text-nex-muted relative my-1.5 overflow-hidden rounded-lg border py-1.5 pr-3 pl-3.5 text-[11.5px] leading-relaxed">
+          <span
+            aria-hidden="true"
+            className="absolute inset-y-1.5 left-1.5 w-0.5 rounded-full bg-amber-500/75"
+          />
           {renderInline(block.text)}
         </div>
       )

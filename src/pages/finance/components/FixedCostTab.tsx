@@ -41,13 +41,16 @@ export default function FixedCostTab({
     const amount = parseFloat(fixAmount)
     if (!amount || amount <= 0) return
     setLoading(true)
-    await onAddFixedCost(fixCategory, amount, fixLabel, editFixedCostId)
-    setShowAddFixed(false)
-    setFixAmount('')
-    setFixLabel('')
-    setFixCategory('rent')
-    setEditFixedCostId(null)
-    setLoading(false)
+    try {
+      await onAddFixedCost(fixCategory, amount, fixLabel, editFixedCostId)
+      setShowAddFixed(false)
+      setFixAmount('')
+      setFixLabel('')
+      setFixCategory('rent')
+      setEditFixedCostId(null)
+    } finally {
+      setLoading(false)
+    }
   }
 
   const startEdit = (fc: FixedCost) => {
@@ -92,7 +95,7 @@ export default function FixedCostTab({
           onClick={handleCancel}
         >
           <div
-            className="nex-card animate-slide-up w-full max-w-md rounded-b-none p-5 sm:rounded-b-2xl"
+            className="nex-card animate-slide-up max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-b-none p-5 sm:rounded-b-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-4 flex items-center justify-between">

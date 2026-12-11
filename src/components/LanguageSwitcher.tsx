@@ -19,14 +19,24 @@ export default function LanguageSwitcher({
   const currentLang = (i18n.language || 'en').startsWith('bn') ? 'bn' : 'en'
 
   useEffect(() => {
+    if (!open) return
     function handleClickOutside(e: MouseEvent) {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
         setOpen(false)
       }
     }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setOpen(false)
+      }
+    }
     document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [])
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [open])
 
   const handleSelect = async (lang: 'en' | 'bn') => {
     await changeLanguage(lang)
@@ -121,6 +131,8 @@ export default function LanguageSwitcher({
         className="rounded-btn text-nex-muted hover:bg-nex-hover hover:text-nex-text flex items-center gap-1.5 p-2 text-xs font-semibold transition-colors"
         title={t('common.language')}
         aria-label="Change Language"
+        aria-expanded={open}
+        aria-haspopup="menu"
       >
         <Languages className="h-4 w-4 shrink-0" />
         <span className="hidden sm:inline-block font-sans">
@@ -135,7 +147,7 @@ export default function LanguageSwitcher({
             onClick={() => handleSelect('en')}
             className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors ${
               currentLang === 'en'
-                ? 'bg-nex-primary/10 text-nex-primary font-semibold'
+                ? 'bg-nex-primary/10 text-nex-primary-ink font-semibold'
                 : 'text-nex-text hover:bg-nex-hover'
             }`}
           >
@@ -147,7 +159,7 @@ export default function LanguageSwitcher({
             onClick={() => handleSelect('bn')}
             className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-bangla font-medium transition-colors ${
               currentLang === 'bn'
-                ? 'bg-nex-primary/10 text-nex-primary font-semibold'
+                ? 'bg-nex-primary/10 text-nex-primary-ink font-semibold'
                 : 'text-nex-text hover:bg-nex-hover'
             }`}
           >

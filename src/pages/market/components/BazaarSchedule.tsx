@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuthStore } from '../../../stores/authStore'
 import { useMessStore } from '../../../stores/messStore'
@@ -43,8 +43,10 @@ export default function BazaarSchedule() {
   const [selectedUser, setSelectedUser] = useState('')
   const [selectedDates, setSelectedDates] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [loadingSchedules, setLoadingSchedules] = useState(true)
   const [deleteScheduleId, setDeleteScheduleId] = useState<string | null>(null)
+  const schedulesReqIdRef = useRef(0)
 
   const isManager = isApprovedManager(members, user?.id)
   const approvedMembers = members.filter((m) => m.status === 'approved')
@@ -57,9 +59,10 @@ export default function BazaarSchedule() {
 
   const fetchSchedules = useCallback(async () => {
     if (!currentMess?.id) return
+    const reqId = ++schedulesReqIdRef.current
     setLoadingSchedules(true)
     try {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('market_schedules')
         .select('*, profiles(username, avatar_url)')
         .eq('mess_id', currentMess.id)
@@ -67,17 +70,32 @@ export default function BazaarSchedule() {
         .lte('assigned_date', weekEndStr)
         .order('assigned_date', { ascending: true })
 
+      if (reqId !== schedulesReqIdRef.current) return
+      if (error) {
+        toast.error(sanitizeAppError(error, 'Failed to load bazaar schedule'))
+        return
+      }
       if (data) setSchedules(data as MarketSchedule[])
     } finally {
-      setLoadingSchedules(false)
+      if (reqId === schedulesReqIdRef.current) {
+        setLoadingSchedules(false)
+      }
     }
   }, [currentMess?.id, weekStartStr, weekEndStr])
 
+  const fetchSchedulesRef = useRef(fetchSchedules)
+  useEffect(() => {
+    fetchSchedulesRef.current = fetchSchedules
+    void fetchSchedules()
+    return () => {
+      schedulesReqIdRef.current += 1
+    }
+  }, [fetchSchedules])
+
   useEffect(() => {
     if (!currentMess?.id) return
-    void fetchSchedules()
 
-    // Real-time subscription for schedules
+    // Real-time subscription for schedules (stable per mess)
     const channel = supabase
       .channel(createRealtimeChannelName(`market-realtime-${currentMess.id}`))
       .on(
@@ -88,21 +106,34 @@ export default function BazaarSchedule() {
           table: 'market_schedules',
           filter: `mess_id=eq.${currentMess.id}`,
         },
-        () => fetchSchedules()
+        () => {
+          void fetchSchedulesRef.current()
+        }
       )
       .subscribe()
 
     return () => {
       supabase.removeChannel(channel)
     }
-  }, [currentMess?.id, weekStartStr, fetchSchedules])
+  }, [currentMess?.id])
+
+  useEffect(() => {
+    if (!showAdd) return
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowAdd(false)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [showAdd])
 
   // Daily AI price report and bazaar reminders are now handled server-side
   // by the `morning-reminder` edge function via pg_cron (7:00 AM BST daily)
 
   const handleAssign = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    if (!currentMess?.id || !selectedUser || selectedDates.length === 0) return
+    if (!currentMess?.id || !selectedUser || selectedDates.length === 0 || !isManager) return
     setLoading(true)
 
     const assignments = selectedDates.map((date) => ({
@@ -126,7 +157,7 @@ export default function BazaarSchedule() {
       setShowAdd(false)
       setSelectedUser('')
       setSelectedDates([])
-      fetchSchedules()
+      void fetchSchedules()
     }
     setLoading(false)
   }
@@ -140,19 +171,34 @@ export default function BazaarSchedule() {
   const clearDates = () => setSelectedDates([])
 
   const handleDelete = (id: string) => {
+    if (!isManager || deleting) return
     setDeleteScheduleId(id)
   }
 
   const confirmDelete = async () => {
-    if (!deleteScheduleId) return
-    await supabase.from('market_schedules').delete().eq('id', deleteScheduleId)
-    toast.success('Assignment removed')
-    setDeleteScheduleId(null)
-    fetchSchedules()
+    if (!deleteScheduleId || !currentMess?.id || !isManager || deleting) return
+    setDeleting(true)
+    try {
+      const { error } = await supabase
+        .from('market_schedules')
+        .delete()
+        .eq('id', deleteScheduleId)
+        .eq('mess_id', currentMess.id)
+
+      if (error) {
+        toast.error(sanitizeAppError(error, 'Failed to remove assignment'))
+        return
+      }
+      toast.success('Assignment removed')
+      setDeleteScheduleId(null)
+      void fetchSchedules()
+    } finally {
+      setDeleting(false)
+    }
   }
 
   const autoAssign = async () => {
-    if (!currentMess?.id || approvedMembers.length === 0) return
+    if (!currentMess?.id || approvedMembers.length === 0 || !isManager) return
     setLoading(true)
 
     // Round-robin: assign each day of the next week to members
@@ -172,7 +218,7 @@ export default function BazaarSchedule() {
       onConflict: 'mess_id,user_id,assigned_date',
     })
 
-    if (error) toast.error('Failed to auto-assign')
+    if (error) toast.error(sanitizeAppError(error, 'Failed to auto-assign'))
     else {
       toast.success('Next week auto-assigned!')
       setCurrentWeek(addWeeks(currentWeek, 1))
@@ -377,13 +423,13 @@ export default function BazaarSchedule() {
                   >
                     <p
                       className={`mb-1 text-xs font-semibold tracking-wider uppercase ${
-                        todayFlag ? 'text-nex-primary' : 'text-nex-muted'
+                        todayFlag ? 'text-nex-primary-ink' : 'text-nex-muted'
                       }`}
                     >
                       {formatLocalizedDate(day, 'EEE')}
                     </p>
                     <p
-                      className={`mb-2 text-lg font-bold ${todayFlag ? 'text-nex-primary' : 'text-nex-text'}`}
+                      className={`mb-2 text-lg font-bold ${todayFlag ? 'text-nex-primary-ink' : 'text-nex-text'}`}
                     >
                       {formatLocalizedDate(day, 'd')}
                     </p>
@@ -410,9 +456,10 @@ export default function BazaarSchedule() {
                               {isManager && (
                                 <button
                                   type="button"
+                                  disabled={deleting}
                                   onClick={() => handleDelete(ds.id)}
                                   aria-label={t('common.delete')}
-                                  className="text-nex-muted hover:text-nex-danger transition-colors"
+                                  className="text-nex-muted hover:text-nex-danger transition-colors disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                   <Trash2 className="mx-auto h-3 w-3" />
                                 </button>
@@ -470,10 +517,22 @@ export default function BazaarSchedule() {
                   >
                     {/* Date Column */}
                     <div
-                      className={`w-12 shrink-0 pt-1 text-center ${todayFlag ? 'text-nex-primary' : 'text-nex-text'}`}
+                      className={`w-12 shrink-0 pt-1 text-center ${todayFlag ? 'text-nex-primary-ink' : 'text-nex-text'}`}
                     >
-                      <p className="text-xs font-semibold uppercase">{formatLocalizedDate(day, 'EEE')}</p>
-                      <p className="text-lg leading-tight font-bold">{formatLocalizedDate(day, 'd')}</p>
+                      <p
+                        className={`text-xs font-semibold uppercase ${
+                          todayFlag ? 'text-nex-primary-ink' : 'text-nex-text'
+                        }`}
+                      >
+                        {formatLocalizedDate(day, 'EEE')}
+                      </p>
+                      <p
+                        className={`text-lg leading-tight font-bold ${
+                          todayFlag ? 'text-nex-primary-ink' : 'text-nex-text'
+                        }`}
+                      >
+                        {formatLocalizedDate(day, 'd')}
+                      </p>
                     </div>
 
                     <div className="bg-nex-border w-px shrink-0 self-stretch"></div>
@@ -505,9 +564,10 @@ export default function BazaarSchedule() {
                               {isManager && (
                                 <button
                                   type="button"
+                                  disabled={deleting}
                                   onClick={() => handleDelete(ds.id)}
                                   aria-label={t('common.delete')}
-                                  className="text-nex-muted hover:text-nex-danger p-1.5 transition-colors"
+                                  className="text-nex-muted hover:text-nex-danger p-1.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                   <Trash2 className="h-4 w-4" />
                                 </button>

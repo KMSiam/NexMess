@@ -233,6 +233,42 @@ describe('Natural-Language Action Co-Pilot', () => {
       expect(managerActions[0].payload.targetUserId).toBe('u-2')
     }
   })
+
+  it('uses authoritativeToday instead of spoofed client targetDate for cutoff and past-date checks', () => {
+    const spoofedPastClientDate = validateAndBuildProposedActions({
+      rawActions: [
+        { type: 'toggle_meal', date: '2026-12-11', lunch: false },
+        { type: 'toggle_meal', date: '2026-12-10', dinner: true },
+      ],
+      askingUserId: 'u-2',
+      callerUsername: 'Rafi',
+      callerRole: 'member',
+      approvedMembers: members,
+      targetDate: '2026-12-01',
+      authoritativeToday: '2026-12-11',
+      dhakaHour: 11,
+    })
+
+    expect(spoofedPastClientDate).toHaveLength(2)
+    expect(spoofedPastClientDate[0].status).toBe('blocked')
+    expect(spoofedPastClientDate[0].blockReason).toContain('10:00 AM')
+    expect(spoofedPastClientDate[1].status).toBe('blocked')
+    expect(spoofedPastClientDate[1].blockReason).toContain('Past date')
+
+    const spoofedBazaarPast = validateAndBuildProposedActions({
+      rawActions: [{ type: 'assign_bazaar', username: 'Rafi', assigned_date: '2026-12-05' }],
+      askingUserId: 'u-1',
+      callerUsername: 'Siam',
+      callerRole: 'manager',
+      approvedMembers: members,
+      targetDate: '2026-12-01',
+      authoritativeToday: '2026-12-11',
+      dhakaHour: 9,
+    })
+    expect(spoofedBazaarPast).toHaveLength(1)
+    expect(spoofedBazaarPast[0].status).toBe('blocked')
+    expect(spoofedBazaarPast[0].blockReason).toContain('past date')
+  })
 })
 
 describe('PDF Executive Summary helpers', () => {

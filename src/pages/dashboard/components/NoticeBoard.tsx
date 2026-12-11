@@ -8,7 +8,7 @@ interface NoticeBoardProps {
   isManager: boolean
   showForm: boolean
   onSaveNotice: (text: string) => Promise<void>
-  onDismissNotice: () => void
+  onDismissNotice: () => Promise<void>
   onCloseForm: () => void
 }
 
@@ -25,12 +25,15 @@ export default function NoticeBoard({
 
   const handleSave = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    if (!noticeText.trim()) return
+    if (!noticeText.trim() || loading) return
     setLoading(true)
-    await onSaveNotice(noticeText.trim())
-    setNoticeText('')
-    setShowInput(false)
-    setLoading(false)
+    try {
+      await onSaveNotice(noticeText.trim())
+      setNoticeText('')
+      setShowInput(false)
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
@@ -63,7 +66,8 @@ export default function NoticeBoard({
               type="text"
               value={noticeText}
               onChange={(e) => setNoticeText(e.target.value)}
-              className="nex-input w-full px-3 py-2 text-sm"
+              disabled={loading}
+              className="nex-input w-full px-3 py-2 text-sm disabled:opacity-50"
               placeholder={t('dashboard.noticePlaceholder')}
               maxLength={200}
               required
@@ -79,19 +83,27 @@ export default function NoticeBoard({
               </button>
               <button
                 type="button"
+                disabled={loading}
                 onClick={() => setShowInput(false)}
-                className="nex-btn-secondary px-3 py-1.5 text-xs"
+                className="nex-btn-secondary px-3 py-1.5 text-xs disabled:opacity-50"
               >
                 {t('common.cancel')}
               </button>
               {notice && (
                 <button
                   type="button"
+                  disabled={loading}
                   onClick={async () => {
-                    await onDismissNotice()
-                    setShowInput(false)
+                    if (loading) return
+                    setLoading(true)
+                    try {
+                      await onDismissNotice()
+                      setShowInput(false)
+                    } finally {
+                      setLoading(false)
+                    }
                   }}
-                  className="nex-btn-secondary border-nex-danger/25 !text-nex-danger hover:!bg-nex-danger-light ml-auto px-3 py-1.5 text-xs"
+                  className="nex-btn-secondary border-nex-danger/25 !text-nex-danger hover:!bg-nex-danger-light ml-auto px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {t('common.delete')}
                 </button>

@@ -23,6 +23,7 @@ export default function JoinMessPage() {
     return fromParam || getPendingInviteCode()
   })
   const [loading, setLoading] = useState(false)
+  const [canceling, setCanceling] = useState(false)
 
   useEffect(() => {
     const fromParam = normalizeInviteCode(searchParams.get('code'))
@@ -105,17 +106,21 @@ export default function JoinMessPage() {
                 </p>
               </div>
               <button
+                type="button"
+                disabled={canceling}
                 onClick={async () => {
-                  if (user?.id && pendingReq) {
-                    try {
-                      await cancelJoinRequest(pendingReq.mess_id, user.id)
-                      toast.success('Request canceled')
-                    } catch (err: unknown) {
-                      toast.error(sanitizeAppError(err, 'Failed to cancel request'))
-                    }
+                  if (!user?.id || !pendingReq || canceling) return
+                  setCanceling(true)
+                  try {
+                    await cancelJoinRequest(pendingReq.mess_id, user.id)
+                    toast.success('Request canceled')
+                  } catch (err: unknown) {
+                    toast.error(sanitizeAppError(err, 'Failed to cancel request'))
+                  } finally {
+                    setCanceling(false)
                   }
                 }}
-                className="nex-btn-danger bg-nex-danger-light text-nex-danger w-full py-2.5 hover:bg-rose-600 hover:text-white"
+                className="nex-btn-danger bg-nex-danger-light text-nex-danger w-full py-2.5 hover:bg-rose-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {t('mess.join.cancelRequest')}
               </button>

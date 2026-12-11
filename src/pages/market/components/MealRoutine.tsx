@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuthStore } from '../../../stores/authStore'
 import { useMessStore } from '../../../stores/messStore'
@@ -54,19 +54,27 @@ export default function MealRoutine() {
     day: number
     type: 'lunch' | 'dinner'
   } | null>(null)
+  const routinesReqIdRef = useRef(0)
 
   const isManager = isApprovedManager(members, user?.id)
   const todayDow = getMealRoutineDow(dhakaToday())
 
   const fetchRoutines = useCallback(async () => {
     if (!currentMess?.id) return
+    const reqId = ++routinesReqIdRef.current
     setLoadingRoutines(true)
     try {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('meal_routines')
         .select('day_of_week, lunch, dinner')
         .eq('mess_id', currentMess.id)
         .order('day_of_week', { ascending: true })
+
+      if (reqId !== routinesReqIdRef.current) return
+      if (error) {
+        toast.error(sanitizeAppError(error, 'Failed to load meal routine'))
+        return
+      }
 
       const full: RoutineRow[] = Array.from({ length: 7 }, (_, i) => {
         const found = data?.find((d) => d.day_of_week === i)
@@ -74,12 +82,17 @@ export default function MealRoutine() {
       })
       setRoutines(full)
     } finally {
-      setLoadingRoutines(false)
+      if (reqId === routinesReqIdRef.current) {
+        setLoadingRoutines(false)
+      }
     }
   }, [currentMess?.id])
 
   useEffect(() => {
     if (!currentMess?.id) return
+    setEditing(false)
+    setEditData([])
+    setActiveEditCell(null)
     void fetchRoutines()
 
     // Real-time subscription for routine
@@ -93,11 +106,14 @@ export default function MealRoutine() {
           table: 'meal_routines',
           filter: `mess_id=eq.${currentMess.id}`,
         },
-        () => fetchRoutines()
+        () => {
+          void fetchRoutines()
+        }
       )
       .subscribe()
 
     return () => {
+      routinesReqIdRef.current += 1
       supabase.removeChannel(channel)
     }
   }, [currentMess?.id, fetchRoutines])
@@ -125,7 +141,7 @@ export default function MealRoutine() {
   }
 
   const saveRoutines = async () => {
-    if (!currentMess?.id || !user?.id) return
+    if (!currentMess?.id || !user?.id || !isManager) return
     setLoading(true)
 
     const upserts = editData.map((r) => ({

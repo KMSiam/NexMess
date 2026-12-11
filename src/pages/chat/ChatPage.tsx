@@ -67,10 +67,18 @@ function ChatLoadingSkeleton() {
   )
 }
 
-async function fetchReactionsForMessages(messageIds: string[]): Promise<ChatReaction[]> {
-  if (messageIds.length === 0) return []
-  const { data } = await supabase.from('chat_reactions').select('*').in('message_id', messageIds)
-  return (data as ChatReaction[]) || []
+async function fetchReactionsForMessages(
+  messageIds: string[]
+): Promise<{ reactions: ChatReaction[]; error: unknown | null }> {
+  if (messageIds.length === 0) return { reactions: [], error: null }
+  const { data, error } = await supabase
+    .from('chat_reactions')
+    .select('*')
+    .in('message_id', messageIds)
+  if (error) {
+    return { reactions: [], error }
+  }
+  return { reactions: (data as ChatReaction[]) || [], error: null }
 }
 
 async function fetchMessagePage(
@@ -220,8 +228,17 @@ export default function ChatPage() {
           return
         }
 
-        const fetchedReactions = await fetchReactionsForMessages(pageMsgs.map((m) => m.id))
+        const { reactions: fetchedReactions, error: reactionsError } =
+          await fetchReactionsForMessages(pageMsgs.map((m) => m.id))
         if (seq !== requestSeqRef.current || activeMessIdRef.current !== messId) return
+        if (reactionsError) {
+          toast.error(
+            sanitizeAppError(
+              reactionsError,
+              tRef.current('chat.loadError', { defaultValue: 'Failed to load messages' })
+            )
+          )
+        }
 
         hasMoreRef.current = hasOlder
         setHasMore(hasOlder)
@@ -278,8 +295,17 @@ export default function ChatPage() {
       }
 
       const olderIds = olderMsgs.map((m) => m.id)
-      const fetchedReactions = await fetchReactionsForMessages(olderIds)
+      const { reactions: fetchedReactions, error: reactionsError } =
+        await fetchReactionsForMessages(olderIds)
       if (seq !== requestSeqRef.current || activeMessIdRef.current !== messId) return
+      if (reactionsError) {
+        toast.error(
+          sanitizeAppError(
+            reactionsError,
+            tRef.current('chat.loadError', { defaultValue: 'Failed to load messages' })
+          )
+        )
+      }
 
       const container = messagesContainerRef.current
       if (container) {

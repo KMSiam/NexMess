@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getInitials, formatNumber, isSafeHttpUrl } from '../../../lib/utils'
 import { supabase } from '../../../lib/supabase'
@@ -21,12 +21,12 @@ interface MemberManagementProps {
   approvedMembers: MessMember[]
   isManager: boolean
   currentUserId?: string
-  onApprove: (userId: string) => void
-  onReject: (userId: string) => void
+  onApprove: (userId: string) => Promise<void> | void
+  onReject: (userId: string) => Promise<void> | void
   onRemove: (userId: string) => void
   onMakeManager: (userId: string) => void
   onDemoteManager: (userId: string) => void
-  onToggleVerify: (userId: string, isVerified: boolean) => void
+  onToggleVerify: (userId: string, isVerified: boolean) => Promise<void> | void
 }
 
 export default function MemberManagement({
@@ -45,12 +45,36 @@ export default function MemberManagement({
   const isBangla = (i18n.language || 'en').startsWith('bn')
   const [selectedDocUrl, setSelectedDocUrl] = useState<string | null>(null)
   const [expandedUserId, setExpandedUserId] = useState<string | null>(null)
+  const [busyUserId, setBusyUserId] = useState<string | null>(null)
+  const [loadingDocUserId, setLoadingDocUserId] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!selectedDocUrl) return
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedDocUrl(null)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [selectedDocUrl])
+
+  const runMemberAction = async (userId: string, action: () => Promise<void> | void) => {
+    if (busyUserId) return
+    setBusyUserId(userId)
+    try {
+      await action()
+    } finally {
+      setBusyUserId(null)
+    }
+  }
 
   const toggleExpand = (userId: string) => {
     setExpandedUserId((prev) => (prev === userId ? null : userId))
   }
 
-  const handleViewDoc = async (docUrl: string) => {
+  const handleViewDoc = async (userId: string, docUrl: string) => {
+    if (loadingDocUserId) return
     if (docUrl.startsWith('http://') || docUrl.startsWith('https://')) {
       if (!isSafeHttpUrl(docUrl)) {
         toast.error('Invalid verification document URL')
@@ -60,14 +84,19 @@ export default function MemberManagement({
       return
     }
 
-    const { data, error } = await supabase.storage
-      .from('verifications')
-      .createSignedUrl(docUrl, 900)
+    setLoadingDocUserId(userId)
+    try {
+      const { data, error } = await supabase.storage
+        .from('verifications')
+        .createSignedUrl(docUrl, 900)
 
-    if (error || !data?.signedUrl) {
-      toast.error('Failed to retrieve secure copy')
-    } else {
-      setSelectedDocUrl(data.signedUrl)
+      if (error || !data?.signedUrl) {
+        toast.error('Failed to retrieve secure copy')
+      } else {
+        setSelectedDocUrl(data.signedUrl)
+      }
+    } finally {
+      setLoadingDocUserId(null)
     }
   }
 
@@ -104,14 +133,18 @@ export default function MemberManagement({
                   </div>
                   <div className="flex gap-2 self-end sm:self-center">
                     <button
-                      onClick={() => onApprove(member.user_id)}
-                      className="nex-btn-primary flex items-center gap-1.5 px-4 py-2 text-xs shadow-sm"
+                      type="button"
+                      disabled={busyUserId === member.user_id}
+                      onClick={() => void runMemberAction(member.user_id, () => onApprove(member.user_id))}
+                      className="nex-btn-primary flex items-center gap-1.5 px-4 py-2 text-xs shadow-sm disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <UserCheck className="h-3.5 w-3.5" /> {t('settings.memberSection.approve')}
                     </button>
                     <button
-                      onClick={() => onReject(member.user_id)}
-                      className="nex-btn-danger bg-nex-danger-light text-nex-danger flex items-center gap-1.5 border-none px-4 py-2 text-xs shadow-none hover:bg-rose-600 hover:text-white"
+                      type="button"
+                      disabled={busyUserId === member.user_id}
+                      onClick={() => void runMemberAction(member.user_id, () => onReject(member.user_id))}
+                      className="nex-btn-danger bg-nex-danger-light text-nex-danger flex items-center gap-1.5 border-none px-4 py-2 text-xs shadow-none hover:bg-rose-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <UserX className="h-3.5 w-3.5" /> {t('settings.memberSection.reject')}
                     </button>
@@ -265,8 +298,9 @@ export default function MemberManagement({
                               {p.verification_doc_url ? (
                                 <button
                                   type="button"
-                                  onClick={() => handleViewDoc(p.verification_doc_url)}
-                                  className="text-nex-primary-ink bg-nex-primary-light flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition-opacity hover:opacity-80"
+                                  disabled={loadingDocUserId === member.user_id}
+                                  onClick={() => void handleViewDoc(member.user_id, p.verification_doc_url)}
+                                  className="text-nex-primary-ink bg-nex-primary-light flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition-opacity hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                   {t('settings.memberSection.viewCopy')}
                                 </button>
@@ -285,15 +319,27 @@ export default function MemberManagement({
                       <div className="border-nex-border/50 flex flex-wrap items-center justify-end gap-2 border-t pt-4">
                         {p?.is_verified ? (
                           <button
-                            onClick={() => onToggleVerify(member.user_id, false)}
-                            className="bg-nex-danger-light text-nex-danger rounded-xl px-3.5 py-2 text-xs font-semibold transition-all duration-200 hover:bg-rose-600 hover:text-white"
+                            type="button"
+                            disabled={busyUserId === member.user_id}
+                            onClick={() =>
+                              void runMemberAction(member.user_id, () =>
+                                onToggleVerify(member.user_id, false)
+                              )
+                            }
+                            className="bg-nex-danger-light text-nex-danger rounded-xl px-3.5 py-2 text-xs font-semibold transition-all duration-200 hover:bg-rose-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             {isBangla ? 'আনভেরিফাই করুন' : 'Unverify Profile'}
                           </button>
                         ) : (
                           <button
-                            onClick={() => onToggleVerify(member.user_id, true)}
-                            className="bg-nex-success-light text-nex-success rounded-xl px-3.5 py-2 text-xs font-semibold transition-all duration-200 hover:bg-emerald-700 hover:text-white"
+                            type="button"
+                            disabled={busyUserId === member.user_id}
+                            onClick={() =>
+                              void runMemberAction(member.user_id, () =>
+                                onToggleVerify(member.user_id, true)
+                              )
+                            }
+                            className="bg-nex-success-light text-nex-success rounded-xl px-3.5 py-2 text-xs font-semibold transition-all duration-200 hover:bg-emerald-700 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             {isBangla ? 'ভেরিফাই করুন' : 'Verify Profile'}
                           </button>
@@ -301,15 +347,19 @@ export default function MemberManagement({
 
                         {member.role === 'member' ? (
                           <button
+                            type="button"
+                            disabled={busyUserId === member.user_id}
                             onClick={() => onMakeManager(member.user_id)}
-                            className="text-nex-primary-ink bg-nex-primary-light hover:bg-nex-primary rounded-xl px-3.5 py-2 text-xs font-semibold transition-all duration-200 hover:text-white"
+                            className="text-nex-primary-ink bg-nex-primary-light hover:bg-nex-primary rounded-xl px-3.5 py-2 text-xs font-semibold transition-all duration-200 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             {t('settings.memberSection.makeManager')}
                           </button>
                         ) : (
                           <button
+                            type="button"
+                            disabled={busyUserId === member.user_id}
                             onClick={() => onDemoteManager(member.user_id)}
-                            className="bg-nex-warning-light text-nex-warning rounded-xl px-3.5 py-2 text-xs font-semibold transition-opacity duration-200 hover:opacity-85"
+                            className="bg-nex-warning-light text-nex-warning rounded-xl px-3.5 py-2 text-xs font-semibold transition-opacity duration-200 hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             {t('settings.memberSection.demoteManager')}
                           </button>
@@ -317,8 +367,10 @@ export default function MemberManagement({
 
                         {member.user_id !== currentUserId && (
                           <button
+                            type="button"
+                            disabled={busyUserId === member.user_id}
                             onClick={() => onRemove(member.user_id)}
-                            className="bg-nex-danger-light text-nex-danger rounded-xl px-3.5 py-2 text-xs font-semibold transition-all duration-200 hover:bg-rose-600 hover:text-white"
+                            className="bg-nex-danger-light text-nex-danger rounded-xl px-3.5 py-2 text-xs font-semibold transition-all duration-200 hover:bg-rose-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             {t('settings.memberSection.removeMember')}
                           </button>

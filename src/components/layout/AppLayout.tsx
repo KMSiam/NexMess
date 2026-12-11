@@ -148,7 +148,7 @@ export default function AppLayout() {
                 to={to}
                 title={sidebarCollapsed ? label : undefined}
                 className={({ isActive }) =>
-                  `rounded-btn flex items-center gap-3 py-2.5 pr-3 pl-[10px] text-sm transition-colors duration-200 ${
+                  `rounded-btn flex items-center gap-3 py-2.5 pr-3 pl-3.5 text-sm transition-colors duration-200 ${
                     isActive ? 'nex-nav-active' : 'nex-nav-inactive'
                   }`
                 }
@@ -209,7 +209,7 @@ export default function AppLayout() {
                 disabled={signingOut}
                 title={signingOut ? t('common.signingOut') : t('common.signOut')}
                 aria-label={signingOut ? t('common.signingOut') : t('common.signOut')}
-                className="rounded-btn text-nex-danger hover:bg-nex-danger-light flex w-full items-center gap-3 border-l-4 border-transparent py-2 pr-3 pl-[10px] text-sm font-medium transition-colors duration-200 disabled:opacity-50"
+                className="rounded-btn text-nex-danger hover:bg-nex-danger-light flex w-full items-center gap-3 py-2 pr-3 pl-3.5 text-sm font-medium transition-colors duration-200 disabled:opacity-50"
               >
                 <LogOut className="h-5 w-5 shrink-0" />
                 <span
@@ -433,7 +433,7 @@ function MobileBottomNav({
                 to="/market"
                 onClick={() => setShowMore(false)}
                 className={({ isActive }) =>
-                  `flex items-center gap-3 rounded-xl px-4 py-3 text-sm transition-colors ${isActive ? 'bg-nex-primary-light text-nex-primary font-medium' : 'text-nex-text hover:bg-nex-hover'}`
+                  `flex items-center gap-3 rounded-xl px-4 py-3 text-sm transition-colors ${isActive ? 'bg-nex-primary-light text-nex-primary-ink font-medium' : 'text-nex-text hover:bg-nex-hover'}`
                 }
               >
                 <ShoppingBag className="h-5 w-5" /> {t('nav.market')}
@@ -442,7 +442,7 @@ function MobileBottomNav({
                 to="/chat"
                 onClick={() => setShowMore(false)}
                 className={({ isActive }) =>
-                  `flex items-center gap-3 rounded-xl px-4 py-3 text-sm transition-colors ${isActive ? 'bg-nex-primary-light text-nex-primary font-medium' : 'text-nex-text hover:bg-nex-hover'}`
+                  `flex items-center gap-3 rounded-xl px-4 py-3 text-sm transition-colors ${isActive ? 'bg-nex-primary-light text-nex-primary-ink font-medium' : 'text-nex-text hover:bg-nex-hover'}`
                 }
               >
                 <MessageSquare className="h-5 w-5" /> {t('nav.chat')}

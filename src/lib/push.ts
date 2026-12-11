@@ -1,4 +1,5 @@
 import { supabase } from './supabase'
+import { sanitizeAppError } from './errorHandler'
 
 const VAPID_PUBLIC_KEY = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined
 
@@ -127,19 +128,24 @@ export async function sendPushToUser(
   })
   if (error) {
     console.error('sendPushToUser failed:', error)
+    let rawError: unknown = error
     if (error.context) {
-      const bodyText = await error.context.text()
-      console.error('sendPushToUser error body:', bodyText)
-      let parsedMessage: string | null = null
       try {
-        const parsed = JSON.parse(bodyText) as { error?: string }
-        if (parsed.error) parsedMessage = parsed.error
+        const bodyText = await error.context.text()
+        console.error('sendPushToUser error body:', bodyText)
+        let parsedMessage: string | null = null
+        try {
+          const parsed = JSON.parse(bodyText) as { error?: string }
+          if (parsed.error) parsedMessage = parsed.error
+        } catch {
+          // Ignore JSON parse failure and fall back to raw body text
+        }
+        rawError = parsedMessage || bodyText || error
       } catch {
-        // Ignore JSON parse failure and fall back to raw body text
+        rawError = error
       }
-      throw new Error(parsedMessage || bodyText || error.message)
     }
-    throw error
+    throw new Error(sanitizeAppError(rawError, 'Failed to send push notification.'))
   }
   return (data as { sent: number; total?: number; skipped?: string }) ?? { sent: 0 }
 }

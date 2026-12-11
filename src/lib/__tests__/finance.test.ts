@@ -5,6 +5,7 @@ import {
   FIXED_COST_CATEGORIES,
   normalizeSpendingCategory,
 } from '../spending'
+import { isActiveFinanceMember, partitionMonthlyExpenses } from '../utils'
 import { getFinanceCategoryMeta } from '../../pages/finance/components/financeCategories'
 
 describe('Finance & Settlement Calculation Engine', () => {
@@ -207,6 +208,58 @@ describe('Finance & Settlement Calculation Engine', () => {
       expect(empty.depositUtilizationPercent).toBe(0)
       expect(empty.isOverBudget).toBe(false)
       expect(empty.slices).toEqual([])
+    })
+  })
+
+  describe('Bazaar vs Other Expense Reconciliation & Left Member Boundaries', () => {
+    it('partitions bazaar/null and other expenses and reconciles member balances cleanly', () => {
+      const { totalBazaar, totalOther, totalExpenses } = partitionMonthlyExpenses(
+        [
+          { amount: 3000, expense_type: 'bazaar', date: '2026-12-05' },
+          { amount: 1000, expense_type: null, date: '2026-12-06' },
+          { amount: 600, expense_type: 'other', date: '2026-12-07' },
+          { amount: 999, expense_type: 'bazaar', date: '2026-11-30' },
+        ],
+        '2026-12'
+      )
+
+      expect(totalBazaar).toBe(4000)
+      expect(totalOther).toBe(600)
+      expect(totalExpenses).toBe(4600)
+
+      const totalFixedBills = 2000
+      const totalSharedOtherAndFixed = totalFixedBills + totalOther // 2600
+      const perPersonFixed = totalSharedOtherAndFixed / 2 // 1300
+      const members: ReportMemberRow[] = [
+        { user_id: 'u1', username: 'Alice', meals: 20, mealCost: 2000, deposited: 5000 },
+        { user_id: 'u2', username: 'Bob', meals: 20, mealCost: 2000, deposited: 3000 },
+      ]
+
+      const sumBalances = members.reduce(
+        (sum, m) => sum + (m.deposited - (m.mealCost + perPersonFixed)),
+        0
+      )
+      const messBalance = 8000 - totalExpenses - totalFixedBills
+      expect(sumBalances).toBe(messBalance)
+
+      const settlements = computeSettlements(members, perPersonFixed)
+      expect(settlements).toEqual([
+        { from: 'Bob', to: 'Mess Treasury/Manager', amount: 300 },
+        { from: 'Mess Treasury/Manager', to: 'Alice', amount: 1700 },
+      ])
+    })
+
+    it('uses Asia/Dhaka date boundaries consistently for left members', () => {
+      // 2026-11-30T19:00:00.000Z is 2026-12-01 01:00 BST -> active in 2026-12
+      expect(
+        isActiveFinanceMember({ status: 'left', left_at: '2026-11-30T19:00:00.000Z' }, '2026-12')
+      ).toBe(true)
+      // 2026-11-30T17:30:00.000Z is 2026-11-30 23:30 BST -> excluded from 2026-12
+      expect(
+        isActiveFinanceMember({ status: 'left', left_at: '2026-11-30T17:30:00.000Z' }, '2026-12')
+      ).toBe(false)
+      expect(isActiveFinanceMember({ status: 'approved' }, '2026-12')).toBe(true)
+      expect(isActiveFinanceMember({ status: 'pending' }, '2026-12')).toBe(false)
     })
   })
 })

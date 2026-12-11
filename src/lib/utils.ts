@@ -17,8 +17,26 @@ export function formatNumber(val: number | string): string {
   return isBanglaLang() ? toBengaliDigits(str) : str
 }
 
+export function parseCalendarDate(date: Date | string | number): Date {
+  if (date instanceof Date) return date
+  if (typeof date === 'string') {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date.trim())
+    if (match) {
+      const y = Number(match[1])
+      const m = Number(match[2])
+      const day = Number(match[3])
+      const local = new Date(y, m - 1, day)
+      if (local.getFullYear() === y && local.getMonth() === m - 1 && local.getDate() === day) {
+        return local
+      }
+      return new Date(NaN)
+    }
+  }
+  return new Date(date)
+}
+
 export function formatLocalizedDate(date: Date | string | number, pattern: string): string {
-  const d = date instanceof Date ? date : new Date(date)
+  const d = parseCalendarDate(date)
   if (Number.isNaN(d.getTime())) return ''
   const isBn = isBanglaLang()
   const out = format(d, pattern, isBn ? { locale: bn } : undefined)
@@ -220,6 +238,83 @@ export function formatCountdownDuration(hoursLeft: number, minutesLeft: number):
 
 export function dhakaToday(): string {
   return dhakaParts().dateStr
+}
+
+export function dhakaDateStr(date: Date | string | number = new Date()): string {
+  if (typeof date === 'string') {
+    const trimmed = date.trim()
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed
+  }
+  const d = date instanceof Date ? date : new Date(date)
+  if (Number.isNaN(d.getTime())) return ''
+  return dhakaParts(d).dateStr
+}
+
+export function getMonthBoundsDhaka(monthStr: string = dhakaToday().slice(0, 7)): {
+  currentMonth: string
+  monthStart: string
+  monthEnd: string
+} {
+  const [y, m] = monthStr.split('-').map(Number)
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  return {
+    currentMonth: monthStr,
+    monthStart: `${monthStr}-01`,
+    monthEnd: `${monthStr}-${String(lastDay).padStart(2, '0')}`,
+  }
+}
+
+export function isActiveFinanceMember(
+  member: { status: string; left_at?: string | null },
+  monthStr: string
+): boolean {
+  if (member.status === 'approved') return true
+  if (member.status === 'left') {
+    if (!member.left_at) return true
+    const leftDateDhaka = dhakaDateStr(member.left_at)
+    if (!leftDateDhaka) return false
+    return leftDateDhaka >= `${monthStr}-01`
+  }
+  return false
+}
+
+export interface MonthlyExpenseSummary<T> {
+  monthExpenses: T[]
+  bazaarExpenses: T[]
+  otherExpenses: T[]
+  totalBazaar: number
+  totalOther: number
+  totalExpenses: number
+}
+
+export function partitionMonthlyExpenses<
+  T extends { amount: number | string; expense_type?: string | null; date: string },
+>(expenses: T[], monthStr: string): MonthlyExpenseSummary<T> {
+  const monthExpenses = expenses.filter((e) => e.date.startsWith(monthStr))
+  const bazaarExpenses: T[] = []
+  const otherExpenses: T[] = []
+  let totalBazaar = 0
+  let totalOther = 0
+
+  for (const exp of monthExpenses) {
+    const amt = Number(exp.amount) || 0
+    if (!exp.expense_type || exp.expense_type === 'bazaar') {
+      bazaarExpenses.push(exp)
+      totalBazaar += amt
+    } else {
+      otherExpenses.push(exp)
+      totalOther += amt
+    }
+  }
+
+  return {
+    monthExpenses,
+    bazaarExpenses,
+    otherExpenses,
+    totalBazaar,
+    totalOther,
+    totalExpenses: totalBazaar + totalOther,
+  }
 }
 
 export function addDaysDhaka(dateStr: string, days: number): string {

@@ -432,6 +432,16 @@ Deno.serve(async (req) => {
       callerMembershipRole = membership.role || 'member'
     }
 
+    if (action === 'generate_daily_update' && !(isServiceRole || callerMembershipRole === 'manager')) {
+      return new Response(
+        JSON.stringify({ error: 'Only Mess Managers can generate daily bazaar updates.' }),
+        {
+          status: 403,
+          headers: { ...CORS, 'Content-Type': 'application/json' },
+        }
+      )
+    }
+
     // Fetch Mess Info
     const { data: mess, error: messErr } = await serviceSupabase
       .from('messes')
@@ -569,6 +579,16 @@ Deno.serve(async (req) => {
 
     // ─── PDF EXECUTIVE SUMMARY BRANCH ───
     if (action === 'generate_pdf_summary') {
+      if (body.force_refresh === true && callerMembershipRole !== 'manager') {
+        return new Response(
+          JSON.stringify({ error: 'Only Mess Managers can refresh archived PDF summaries.' }),
+          {
+            status: 403,
+            headers: { ...CORS, 'Content-Type': 'application/json' },
+          }
+        )
+      }
+
       const month = typeof body.month === 'string' && MONTH_REGEX.test(body.month) ? body.month : ''
       if (!month) {
         return new Response(JSON.stringify({ error: 'Valid month (YYYY-MM) is required.' }), {
@@ -766,7 +786,7 @@ Deno.serve(async (req) => {
       }
 
       // Cache onto archived report row so future PDF downloads are instant
-      if (existingArchivedRow) {
+      if (existingArchivedRow && callerMembershipRole === 'manager') {
         await serviceSupabase
           .from('monthly_reports')
           .update({
@@ -1211,8 +1231,8 @@ ${noticesText}
 
     const actionAddon = isActionCommand
       ? buildActionPlannerInstructions({
-          targetDate,
-          tomorrowDate,
+          targetDate: dhakaClock.dateStr,
+          tomorrowDate: dhakaClock.tomorrowStr,
           dhakaHour: dhakaClock.hour,
           callerUsername: callerInfo?.username || 'Member',
           callerRole: callerMembershipRole,
@@ -1347,7 +1367,8 @@ No intros, no filler. Straight to the data.`,
             callerUsername: callerInfo?.username || 'Member',
             callerRole: callerMembershipRole,
             approvedMembers,
-            targetDate,
+            targetDate: dhakaClock.dateStr,
+            authoritativeToday: dhakaClock.dateStr,
             dhakaHour: dhakaClock.hour,
           })
         }

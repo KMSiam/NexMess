@@ -139,7 +139,7 @@ export default function InviteJoinPage() {
         ) : !user ? (
           <div className="space-y-5 text-center">
             <div className="bg-nex-primary-light mx-auto flex h-14 w-14 items-center justify-center rounded-2xl">
-              <Sparkles className="text-nex-primary h-7 w-7" />
+              <Sparkles className="text-nex-primary-ink h-7 w-7" />
             </div>
             <div>
               <h1 className="text-nex-text text-2xl font-bold">{t('mess.invite.guestTitle')}</h1>
@@ -150,7 +150,7 @@ export default function InviteJoinPage() {
               <p className="text-nex-muted text-[11px] font-semibold tracking-wider uppercase">
                 {t('mess.join.codeLabel')}
               </p>
-              <p className="text-nex-primary mt-1 font-mono text-2xl font-bold tracking-widest">
+              <p className="text-nex-primary-ink mt-1 font-mono text-2xl font-bold tracking-widest">
                 {cleanCode}
               </p>
             </div>

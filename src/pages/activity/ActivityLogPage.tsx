@@ -1,10 +1,12 @@
-import { useEffect, useState, useCallback, useMemo } from 'react'
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMessStore } from '../../stores/messStore'
 import { supabase } from '../../lib/supabase'
 import { Activity, ArrowLeft, Receipt, PiggyBank, Megaphone, UserPlus, Search } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import toast from 'react-hot-toast'
 import { formatCurrency, formatLocalizedDate, formatNumber } from '../../lib/utils'
+import { sanitizeAppError } from '../../lib/errorHandler'
 
 // Hooks
 import { usePageTitle } from '../../hooks/usePageTitle'
@@ -30,12 +32,16 @@ export default function ActivityLogPage() {
   const [filterType, setFilterType] = useState<'all' | LogItem['type']>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [visibleCount, setVisibleCount] = useState(PAGE_STEP)
+  const reqIdRef = useRef(0)
 
   const fetchActivityLogs = useCallback(async () => {
     if (!currentMess?.id) {
+      reqIdRef.current += 1
+      setLogs([])
       setLoading(false)
       return
     }
+    const reqId = ++reqIdRef.current
     setLoading(true)
     try {
       const [expRes, depRes, noticeRes, memberRes] = await Promise.all([
@@ -64,6 +70,17 @@ export default function ActivityLogPage() {
           .order('joined_at', { ascending: false })
           .limit(20),
       ])
+
+      if (reqId !== reqIdRef.current) return
+
+      const firstError = expRes.error || depRes.error || noticeRes.error || memberRes.error
+      if (firstError) {
+        toast.error(sanitizeAppError(firstError, 'Failed to load activity log'))
+      }
+
+      if (expRes.error && depRes.error && noticeRes.error && memberRes.error) {
+        return
+      }
 
       const compiledLogs: LogItem[] = []
 
@@ -139,12 +156,17 @@ export default function ActivityLogPage() {
       compiledLogs.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
       setLogs(compiledLogs.slice(0, 50)) // Display top 50 logs
     } finally {
-      setLoading(false)
+      if (reqId === reqIdRef.current) {
+        setLoading(false)
+      }
     }
   }, [currentMess?.id, t])
 
   useEffect(() => {
-    fetchActivityLogs()
+    void fetchActivityLogs()
+    return () => {
+      reqIdRef.current += 1
+    }
   }, [fetchActivityLogs])
 
   const filteredLogs = useMemo(() => {

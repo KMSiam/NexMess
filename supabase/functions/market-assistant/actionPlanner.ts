@@ -209,10 +209,15 @@ export function validateAndBuildProposedActions(params: {
   callerRole: string
   approvedMembers: MessMemberInfo[]
   targetDate: string
+  authoritativeToday?: string
   dhakaHour: number
 }): ProposedAiAction[] {
   if (!Array.isArray(params.rawActions)) return []
   const isManager = params.callerRole === 'manager'
+  const todayStr =
+    params.authoritativeToday && isValidIsoDate(params.authoritativeToday)
+      ? params.authoritativeToday
+      : params.targetDate
   const result: ProposedAiAction[] = []
 
   for (const [idx, item] of params.rawActions.slice(0, 3).entries()) {
@@ -287,14 +292,14 @@ export function validateAndBuildProposedActions(params: {
       } else if (isOtherMember && !isManager) {
         status = 'blocked'
         blockReason = 'Only Mess Managers can edit another member’s meals.'
-      } else if (targetDate < params.targetDate) {
+      } else if (targetDate < todayStr) {
         if (isManager) {
           isOverride = true
         } else {
           status = 'blocked'
           blockReason = `Past date (${targetDate}) meals can only be modified by a manager.`
         }
-      } else if (targetDate === params.targetDate) {
+      } else if (targetDate === todayStr) {
         const touchesLunch = lunch !== undefined || guest_lunch !== undefined
         const touchesDinner = dinner !== undefined || guest_dinner !== undefined
         const lunchBlocked = touchesLunch && params.dhakaHour >= 10
@@ -420,7 +425,7 @@ export function validateAndBuildProposedActions(params: {
       } else if (!isManager) {
         status = 'blocked'
         blockReason = 'Only Mess Managers can assign or modify bazaar duties.'
-      } else if (assignedDate < params.targetDate) {
+      } else if (assignedDate < todayStr) {
         status = 'blocked'
         blockReason = `Cannot assign bazaar duty to a past date (${assignedDate}).`
       }
