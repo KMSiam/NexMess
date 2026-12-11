@@ -1,25 +1,102 @@
-import { useEffect, useState, useRef, useCallback } from 'react'
+import { useEffect, useLayoutEffect, useState, useRef, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuthStore } from '../../stores/authStore'
 import { useMessStore } from '../../stores/messStore'
 import { supabase } from '../../lib/supabase'
 import { ChatMessage } from '../../types/database'
-import { Send, MessageSquare, RefreshCw } from 'lucide-react'
+import { Send, MessageSquare, RefreshCw, ChevronUp } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 import { usePageTitle } from '../../hooks/usePageTitle'
 import { createRealtimeChannelName } from '../../hooks/useRealtimeTable'
+import { Skeleton } from '../../components/Skeleton'
+import { sanitizeAppError } from '../../lib/errorHandler'
 import ChatBubble from './components/ChatBubble'
 import ImageUploader from './components/ImageUploader'
+import {
+  CHAT_PAGE_SIZE,
+  EMPTY_REACTIONS,
+  type ChatReaction,
+  getOldestPersistedMessage,
+  isNearChatBottom,
+  mergePageReactions,
+  mergeRealtimeInsertMessage,
+  prependUniqueMessages,
+  reconcileSentMessage,
+  shouldLoadOlderMessages,
+} from './chatUtils'
 
-interface Reaction {
-  id: string
-  message_id: string
-  user_id: string
-  emoji: string
+type ScrollAction =
+  | { type: 'bottom-instant' }
+  | { type: 'bottom-smooth' }
+  | { type: 'preserve'; prevScrollHeight: number; prevScrollTop: number }
+  | null
+
+function createTempMessageId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `temp-${crypto.randomUUID()}`
+  }
+  return `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 }
 
-const PAGE_SIZE = 30
+function ChatLoadingSkeleton() {
+  const rows = [
+    { own: false, width: 'w-44 sm:w-56' },
+    { own: true, width: 'w-36 sm:w-48' },
+    { own: false, width: 'w-52 sm:w-64' },
+    { own: true, width: 'w-40 sm:w-52' },
+    { own: false, width: 'w-32 sm:w-44' },
+  ]
+
+  return (
+    <div className="space-y-4 py-2" aria-busy="true" data-testid="chat-loading-skeleton">
+      {rows.map((row, idx) => (
+        <div key={idx} className={`flex gap-2 ${row.own ? 'justify-end' : 'justify-start'}`}>
+          {!row.own && <Skeleton className="h-7 w-7 shrink-0 rounded-full sm:h-8 sm:w-8" />}
+          <div className={`space-y-1.5 ${row.own ? 'items-end' : 'items-start'} flex flex-col`}>
+            {!row.own && <Skeleton className="h-3 w-16" />}
+            <Skeleton className={`h-10 rounded-2xl ${row.width}`} />
+            <Skeleton className="h-2.5 w-10" />
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+async function fetchReactionsForMessages(messageIds: string[]): Promise<ChatReaction[]> {
+  if (messageIds.length === 0) return []
+  const { data } = await supabase.from('chat_reactions').select('*').in('message_id', messageIds)
+  return (data as ChatReaction[]) || []
+}
+
+async function fetchMessagePage(
+  messId: string,
+  beforeCreatedAt?: string
+): Promise<{ messages: ChatMessage[]; hasOlder: boolean; error: unknown | null }> {
+  let query = supabase
+    .from('chat_messages')
+    .select('*, profiles(username, avatar_url)')
+    .eq('mess_id', messId)
+
+  if (beforeCreatedAt) {
+    query = query.lt('created_at', beforeCreatedAt)
+  }
+
+  const { data, error } = await query
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(CHAT_PAGE_SIZE + 1)
+
+  if (error) {
+    return { messages: [], hasOlder: true, error }
+  }
+
+  const rows = (data as ChatMessage[]) || []
+  const hasOlder = rows.length > CHAT_PAGE_SIZE
+  const pageMessages = rows.slice(0, CHAT_PAGE_SIZE).reverse()
+  return { messages: pageMessages, hasOlder, error: null }
+}
 
 export default function ChatPage() {
   const { t } = useTranslation()
@@ -29,108 +106,248 @@ export default function ChatPage() {
   const { currentMess, members } = useMessStore()
 
   const [messages, setMessages] = useState<ChatMessage[]>([])
-  const [reactions, setReactions] = useState<Reaction[]>([])
+  const [reactions, setReactions] = useState<ChatReaction[]>([])
   const [newMessage, setNewMessage] = useState('')
   const [sending, setSending] = useState(false)
+  const [initialLoading, setInitialLoading] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
-  const [hasMore, setHasMore] = useState(true)
+  const [hasMore, setHasMore] = useState(false)
+  const [showStartBanner, setShowStartBanner] = useState(false)
 
   const messagesContainerRef = useRef<HTMLDivElement>(null)
+  const messagesRef = useRef<ChatMessage[]>([])
   const membersRef = useRef(members)
+  const profileIdRef = useRef(profile?.id)
+  const tRef = useRef(t)
+  const activeMessIdRef = useRef<string | undefined>(currentMess?.id)
+  const requestSeqRef = useRef(0)
+
+  const initialLoadingRef = useRef(false)
+  const loadingOlderRef = useRef(false)
+  const hasMoreRef = useRef(false)
+  const isNearBottomRef = useRef(true)
+  const pendingScrollActionRef = useRef<ScrollAction>(null)
+
   useEffect(() => {
     membersRef.current = members
   }, [members])
 
-  // Fetch messages and their reactions
-  const fetchMessagesAndReactions = useCallback(
-    async (limit = PAGE_SIZE, beforeId?: string) => {
-      if (!currentMess?.id) return
+  useEffect(() => {
+    profileIdRef.current = profile?.id
+  }, [profile?.id])
 
-      let query = supabase
-        .from('chat_messages')
-        .select('*, profiles(username, avatar_url)')
-        .eq('mess_id', currentMess.id)
-        .order('created_at', { ascending: false })
-        .limit(limit)
+  useEffect(() => {
+    tRef.current = t
+  }, [t])
 
-      if (beforeId) {
-        const beforeMsg = messages.find((m) => m.id === beforeId)
-        if (beforeMsg) {
-          query = query.lt('created_at', beforeMsg.created_at)
+  useLayoutEffect(() => {
+    messagesRef.current = messages
+  }, [messages])
+
+  // Apply deterministic scroll adjustments synchronously before paint
+  useLayoutEffect(() => {
+    const action = pendingScrollActionRef.current
+    const container = messagesContainerRef.current
+    if (!action || !container) return
+
+    pendingScrollActionRef.current = null
+
+    if (action.type === 'bottom-instant') {
+      container.scrollTop = container.scrollHeight
+      isNearBottomRef.current = true
+    } else if (action.type === 'bottom-smooth') {
+      if (typeof container.scrollTo === 'function') {
+        container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' })
+      } else {
+        container.scrollTop = container.scrollHeight
+      }
+      isNearBottomRef.current = true
+    } else if (action.type === 'preserve') {
+      const heightDiff = container.scrollHeight - action.prevScrollHeight
+      container.scrollTop = action.prevScrollTop + heightDiff
+      isNearBottomRef.current = isNearChatBottom(container)
+    }
+  }, [messages, hasMore, showStartBanner])
+
+  // Initial load: fetch only the last 15 messages for snappy startup
+  useEffect(() => {
+    const messId = currentMess?.id
+    activeMessIdRef.current = messId
+    const seq = ++requestSeqRef.current
+
+    loadingOlderRef.current = false
+    hasMoreRef.current = false
+    isNearBottomRef.current = true
+    pendingScrollActionRef.current = null
+
+    if (!messId) {
+      initialLoadingRef.current = false
+      setInitialLoading(false)
+      setLoadingOlder(false)
+      setHasMore(false)
+      setShowStartBanner(false)
+      setMessages([])
+      setReactions([])
+      return
+    }
+
+    initialLoadingRef.current = true
+    setInitialLoading(true)
+    setLoadingOlder(false)
+    setHasMore(false)
+    setShowStartBanner(false)
+    setMessages([])
+    setReactions([])
+
+    void (async () => {
+      try {
+        const { messages: pageMsgs, hasOlder, error } = await fetchMessagePage(messId)
+        if (seq !== requestSeqRef.current || activeMessIdRef.current !== messId) return
+
+        if (error) {
+          toast.error(
+            sanitizeAppError(
+              error,
+              tRef.current('chat.loadError', { defaultValue: 'Failed to load messages' })
+            )
+          )
+          return
+        }
+
+        const fetchedReactions = await fetchReactionsForMessages(pageMsgs.map((m) => m.id))
+        if (seq !== requestSeqRef.current || activeMessIdRef.current !== messId) return
+
+        hasMoreRef.current = hasOlder
+        setHasMore(hasOlder)
+        pendingScrollActionRef.current = pageMsgs.length > 0 ? { type: 'bottom-instant' } : null
+        setReactions(fetchedReactions)
+        setMessages(pageMsgs)
+      } catch (err) {
+        if (seq === requestSeqRef.current && activeMessIdRef.current === messId) {
+          toast.error(
+            sanitizeAppError(
+              err,
+              tRef.current('chat.loadError', { defaultValue: 'Failed to load messages' })
+            )
+          )
+        }
+      } finally {
+        if (seq === requestSeqRef.current && activeMessIdRef.current === messId) {
+          initialLoadingRef.current = false
+          setInitialLoading(false)
         }
       }
+    })()
+  }, [currentMess?.id])
 
-      const { data: rawMsgs, error } = await query
+  const loadOlderMessages = useCallback(async () => {
+    const messId = activeMessIdRef.current
+    if (!messId || initialLoadingRef.current || loadingOlderRef.current || !hasMoreRef.current) {
+      return
+    }
+
+    const oldestMsg = getOldestPersistedMessage(messagesRef.current)
+    if (!oldestMsg) return
+
+    const seq = requestSeqRef.current
+    loadingOlderRef.current = true
+    setLoadingOlder(true)
+
+    try {
+      const {
+        messages: olderMsgs,
+        hasOlder,
+        error,
+      } = await fetchMessagePage(messId, oldestMsg.created_at)
+      if (seq !== requestSeqRef.current || activeMessIdRef.current !== messId) return
+
       if (error) {
-        toast.error('Failed to load messages')
+        toast.error(
+          sanitizeAppError(
+            error,
+            tRef.current('chat.loadError', { defaultValue: 'Failed to load messages' })
+          )
+        )
         return
       }
 
-      const fetchedMsgs = ((rawMsgs as ChatMessage[]) || []).reverse()
+      const olderIds = olderMsgs.map((m) => m.id)
+      const fetchedReactions = await fetchReactionsForMessages(olderIds)
+      if (seq !== requestSeqRef.current || activeMessIdRef.current !== messId) return
 
-      if (fetchedMsgs.length < limit) {
-        setHasMore(false)
-      }
-
-      if (beforeId) {
-        // Prepend older messages and preserve scroll position
-        const container = messagesContainerRef.current
-        const scrollHeightBefore = container?.scrollHeight || 0
-        const scrollTopBefore = container?.scrollTop || 0
-
-        setMessages((prev) => [...fetchedMsgs, ...prev])
-
-        setTimeout(() => {
-          if (container) {
-            const scrollHeightAfter = container.scrollHeight
-            container.scrollTop = scrollTopBefore + (scrollHeightAfter - scrollHeightBefore)
-          }
-        }, 0)
-      } else {
-        setMessages(fetchedMsgs)
-        setTimeout(() => {
-          if (messagesContainerRef.current) {
-            messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight
-          }
-        }, 100)
-      }
-
-      if (fetchedMsgs.length > 0) {
-        const msgIds = fetchedMsgs.map((m) => m.id)
-        const { data: rxData } = await supabase
-          .from('chat_reactions')
-          .select('*')
-          .in('message_id', msgIds)
-
-        if (rxData) {
-          setReactions((prev) => {
-            const filteredPrev = prev.filter((r) => !msgIds.includes(r.message_id))
-            return [...filteredPrev, ...(rxData as Reaction[])]
-          })
+      const container = messagesContainerRef.current
+      if (container) {
+        pendingScrollActionRef.current = {
+          type: 'preserve',
+          prevScrollHeight: container.scrollHeight,
+          prevScrollTop: container.scrollTop,
         }
       }
-    },
-    [currentMess?.id, messages]
-  )
 
-  useEffect(() => {
-    if (currentMess?.id) {
-      setMessages([])
-      setReactions([])
-      setHasMore(true)
-      fetchMessagesAndReactions(PAGE_SIZE)
+      hasMoreRef.current = hasOlder
+      setHasMore(hasOlder)
+      if (!hasOlder) {
+        setShowStartBanner(true)
+      }
+
+      if (fetchedReactions.length > 0 || olderIds.length > 0) {
+        setReactions((prev) => mergePageReactions(prev, fetchedReactions, olderIds))
+      }
+
+      if (olderMsgs.length > 0) {
+        setMessages((prev) => prependUniqueMessages(prev, olderMsgs))
+      }
+    } catch (err) {
+      if (seq === requestSeqRef.current && activeMessIdRef.current === messId) {
+        toast.error(
+          sanitizeAppError(
+            err,
+            tRef.current('chat.loadError', { defaultValue: 'Failed to load messages' })
+          )
+        )
+      }
+    } finally {
+      if (seq === requestSeqRef.current && activeMessIdRef.current === messId) {
+        loadingOlderRef.current = false
+        setLoadingOlder(false)
+      }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentMess?.id])
+  }, [])
 
-  // Infinite scroll: fetch older messages when reaching top
+  // Continuous infinite scroll: fetch older 15 messages smoothly as user approaches top
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const target = e.currentTarget
-    if (target.scrollTop === 0 && hasMore && !loadingOlder && messages.length > 0) {
-      setLoadingOlder(true)
-      fetchMessagesAndReactions(PAGE_SIZE, messages[0].id).finally(() => {
-        setLoadingOlder(false)
+    isNearBottomRef.current = isNearChatBottom(target)
+
+    if (pendingScrollActionRef.current?.type === 'bottom-instant') return
+
+    if (
+      shouldLoadOlderMessages({
+        scrollTop: target.scrollTop,
+        hasMore: hasMoreRef.current,
+        loadingOlder: loadingOlderRef.current,
+        initialLoading: initialLoadingRef.current,
+        hasPersistedCursor: Boolean(getOldestPersistedMessage(messagesRef.current)),
       })
+    ) {
+      void loadOlderMessages()
+    }
+  }
+
+  // Fallback for tall viewports where 15 messages fit without a scrollbar yet
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (e.deltaY >= 0) return
+    const target = e.currentTarget
+    if (
+      shouldLoadOlderMessages({
+        scrollTop: target.scrollTop,
+        hasMore: hasMoreRef.current,
+        loadingOlder: loadingOlderRef.current,
+        initialLoading: initialLoadingRef.current,
+        hasPersistedCursor: Boolean(getOldestPersistedMessage(messagesRef.current)),
+      })
+    ) {
+      void loadOlderMessages()
     }
   }
 
@@ -149,34 +366,20 @@ export default function ChatPage() {
           filter: `mess_id=eq.${currentMess.id}`,
         },
         (payload) => {
-          const newMsg = payload.new as any
-          setMessages((prev) => {
-            if (prev.some((m) => m.id === newMsg.id)) return prev
-            const senderProfile = membersRef.current.find(
-              (m) => m.user_id === newMsg.sender_id
-            )?.profiles
-            const completeMsg = {
-              ...newMsg,
-              profiles: senderProfile || { username: 'Unknown' },
-            }
-            return [...prev, completeMsg as ChatMessage]
-          })
-          // Auto-scroll if user is near bottom
-          const container = messagesContainerRef.current
-          if (container) {
-            const isAtBottom =
-              container.scrollHeight - container.clientHeight - container.scrollTop < 100
-            if (isAtBottom) {
-              setTimeout(() => {
-                if (messagesContainerRef.current) {
-                  messagesContainerRef.current.scrollTo({
-                    top: messagesContainerRef.current.scrollHeight,
-                    behavior: 'smooth',
-                  })
-                }
-              }, 50)
-            }
+          const newMsg = payload.new as ChatMessage
+          const senderProfile = membersRef.current.find(
+            (m) => m.user_id === newMsg.sender_id
+          )?.profiles
+          const completeMsg: ChatMessage = {
+            ...newMsg,
+            profiles: senderProfile || ({ username: 'Unknown' } as ChatMessage['profiles']),
           }
+
+          if (isNearBottomRef.current) {
+            pendingScrollActionRef.current = { type: 'bottom-smooth' }
+          }
+
+          setMessages((prev) => mergeRealtimeInsertMessage(prev, completeMsg, profileIdRef.current))
         }
       )
       .on(
@@ -189,8 +392,8 @@ export default function ChatPage() {
         (payload) => {
           const eventType = payload.eventType
           if (eventType === 'INSERT') {
-            const newRx = payload.new as Reaction
-            setReactions((prev) => [...prev, newRx])
+            const newRx = payload.new as ChatReaction
+            setReactions((prev) => (prev.some((r) => r.id === newRx.id) ? prev : [...prev, newRx]))
           } else if (eventType === 'DELETE') {
             const oldRx = payload.old as { id: string }
             setReactions((prev) => prev.filter((r) => r.id !== oldRx.id))
@@ -215,27 +418,34 @@ export default function ChatPage() {
     if (!textToSend || !profile?.id || !currentMess?.id) return
 
     const msgText = textToSend.slice(0, 2000)
+    const messId = currentMess.id
+    const seq = requestSeqRef.current
     setSending(true)
 
-    const tempId = 'temp-' + Date.now()
+    const tempId = createTempMessageId()
 
-    // Optimistically append message to UI
-    const optimisticMsg = {
+    const optimisticMsg: ChatMessage = {
       id: tempId,
-      mess_id: currentMess.id,
+      mess_id: messId,
       sender_id: profile.id,
       text: msgText,
       message_type: messageType,
       created_at: new Date().toISOString(),
-      profiles: { username: profile.username, avatar_url: profile.avatar_url },
+      profiles: {
+        username: profile.username,
+        avatar_url: profile.avatar_url,
+      } as ChatMessage['profiles'],
     }
-    setMessages((prev) => [...prev, optimisticMsg as any])
+
+    pendingScrollActionRef.current = { type: 'bottom-smooth' }
+    setMessages((prev) => [...prev, optimisticMsg])
     if (!customText) setNewMessage('')
     setSending(false)
+
     const { data, error } = await supabase
       .from('chat_messages')
       .insert({
-        mess_id: currentMess.id,
+        mess_id: messId,
         sender_id: profile.id,
         text: msgText,
         message_type: messageType,
@@ -243,41 +453,58 @@ export default function ChatPage() {
       .select('*, profiles(username, avatar_url)')
       .single()
 
+    if (seq !== requestSeqRef.current || activeMessIdRef.current !== messId) return
+
     if (data && !error) {
-      setMessages((prev) => prev.map((m) => (m.id === tempId ? (data as ChatMessage) : m)))
-      setTimeout(() => {
-        if (messagesContainerRef.current) {
-          messagesContainerRef.current.scrollTo({
-            top: messagesContainerRef.current.scrollHeight,
-            behavior: 'smooth',
-          })
-        }
-      }, 50)
+      setMessages((prev) => reconcileSentMessage(prev, tempId, data as ChatMessage))
     } else {
       setMessages((prev) => prev.filter((m) => m.id !== tempId))
-      toast.error('Failed to send message')
+      toast.error(
+        sanitizeAppError(error, t('chat.sendError', { defaultValue: 'Failed to send message' }))
+      )
     }
   }
 
-  const handleAddReaction = async (messageId: string, emoji: string) => {
-    if (!profile?.id) return
-    const { error } = await supabase.from('chat_reactions').insert({
-      message_id: messageId,
-      user_id: profile.id,
-      emoji,
-    })
-    if (error && error.code !== '23505') {
-      // Unique constraint violation (duplicate reaction) is safely ignored
-      toast.error('Failed to add reaction')
-    }
-  }
+  const handleAddReaction = useCallback(
+    async (messageId: string, emoji: string) => {
+      if (!profile?.id) return
+      const { error } = await supabase.from('chat_reactions').insert({
+        message_id: messageId,
+        user_id: profile.id,
+        emoji,
+      })
+      if (error && error.code !== '23505') {
+        toast.error('Failed to add reaction')
+      }
+    },
+    [profile?.id]
+  )
 
-  const handleRemoveReaction = async (reactionId: string) => {
+  const handleRemoveReaction = useCallback(async (reactionId: string) => {
     const { error } = await supabase.from('chat_reactions').delete().eq('id', reactionId)
     if (error) {
       toast.error('Failed to remove reaction')
     }
-  }
+  }, [])
+
+  const handleImageLoad = useCallback(() => {
+    const container = messagesContainerRef.current
+    if (!container || !isNearBottomRef.current) return
+    container.scrollTop = container.scrollHeight
+  }, [])
+
+  const reactionsByMessageId = useMemo(() => {
+    const map = new Map<string, ChatReaction[]>()
+    for (const rx of reactions) {
+      const list = map.get(rx.message_id)
+      if (list) {
+        list.push(rx)
+      } else {
+        map.set(rx.message_id, [rx])
+      }
+    }
+    return map
+  }, [reactions])
 
   if (!currentMess) return null
 
@@ -293,40 +520,70 @@ export default function ChatPage() {
       <div
         ref={messagesContainerRef}
         onScroll={handleScroll}
-        className="nex-card relative min-h-0 flex-1 space-y-4 overflow-y-auto p-3 sm:p-4"
+        onWheel={handleWheel}
+        style={{ overflowAnchor: 'none' }}
+        className="nex-card relative min-h-0 flex-1 overflow-y-auto p-3 sm:p-4"
+        data-testid="chat-messages-container"
       >
-        {loadingOlder && (
-          <div className="flex justify-center py-2">
-            <RefreshCw className="text-nex-primary h-4 w-4 animate-spin" />
-          </div>
-        )}
-
-        {messages.length === 0 && !loadingOlder && (
+        {initialLoading ? (
+          <ChatLoadingSkeleton />
+        ) : messages.length === 0 ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
             <MessageSquare className="text-nex-muted/20 mb-2 h-12 w-12 animate-bounce" />
             <p className="text-nex-text text-sm font-medium">{t('chat.noMessages')}</p>
-            <p className="text-nex-muted mt-1 max-w-xs text-xs">
-              {t('chat.noMessagesDesc')}
-            </p>
+            <p className="text-nex-muted mt-1 max-w-xs text-xs">{t('chat.noMessagesDesc')}</p>
           </div>
-        )}
+        ) : (
+          <>
+            {(hasMore || showStartBanner) && (
+              <div className="mb-4 flex min-h-8 items-center justify-center">
+                {loadingOlder ? (
+                  <div
+                    className="bg-nex-elevated text-nex-muted inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs"
+                    role="status"
+                    aria-live="polite"
+                  >
+                    <RefreshCw className="text-nex-primary h-3.5 w-3.5 animate-spin" />
+                    <span>{t('chat.loadingOlder')}</span>
+                  </div>
+                ) : hasMore ? (
+                  <button
+                    type="button"
+                    onClick={() => void loadOlderMessages()}
+                    className="bg-nex-elevated hover:bg-nex-hover text-nex-muted hover:text-nex-text inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs transition-colors"
+                  >
+                    <ChevronUp className="h-3.5 w-3.5" />
+                    <span>{t('chat.loadOlder')}</span>
+                  </button>
+                ) : (
+                  <span className="text-nex-muted/70 text-[11px] font-medium">
+                    {t('chat.beginningOfChat')}
+                  </span>
+                )}
+              </div>
+            )}
 
-        {messages.map((msg) => {
-          const isOwn = msg.sender_id === profile?.id
-          const msgReactions = reactions.filter((r) => r.message_id === msg.id)
-          return (
-            <ChatBubble
-              key={msg.id}
-              msg={msg}
-              isOwn={isOwn}
-              reactions={msgReactions}
-              currentUserId={profile?.id}
-              onAddReaction={handleAddReaction}
-              onRemoveReaction={handleRemoveReaction}
-            />
-          )
-        })}
-        <div className="h-1 shrink-0" />
+            <div className="space-y-4">
+              {messages.map((msg) => {
+                const isOwn = msg.sender_id === profile?.id
+                const msgReactions = reactionsByMessageId.get(msg.id) ?? EMPTY_REACTIONS
+                return (
+                  <ChatBubble
+                    key={msg.id}
+                    msg={msg}
+                    isOwn={isOwn}
+                    reactions={msgReactions}
+                    currentUserId={profile?.id}
+                    onAddReaction={handleAddReaction}
+                    onRemoveReaction={handleRemoveReaction}
+                    onImageLoad={handleImageLoad}
+                  />
+                )
+              })}
+            </div>
+            <div className="h-1 shrink-0" />
+          </>
+        )}
       </div>
 
       <form onSubmit={(e) => handleSend(e)} className="mt-2 flex shrink-0 gap-2">

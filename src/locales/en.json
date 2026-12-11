@@ -417,7 +417,12 @@
     "noMessages": "No messages yet",
     "noMessagesDesc": "Start the conversation with your mess members!",
     "typeMessage": "Type a message...",
-    "send": "Send"
+    "send": "Send",
+    "loadOlder": "Load older messages",
+    "loadingOlder": "Loading older messages...",
+    "beginningOfChat": "Beginning of conversation",
+    "loadError": "Failed to load messages",
+    "sendError": "Failed to send message"
   },
   "notifications": {
     "title": "Notifications",

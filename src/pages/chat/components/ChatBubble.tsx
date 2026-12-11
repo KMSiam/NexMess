@@ -1,34 +1,29 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { Smile } from 'lucide-react'
 import { getInitials, isSafeHttpUrl, formatNumber, formatLocalizedDate } from '../../../lib/utils'
-import type { ChatMessage, Profile } from '../../../types/database'
-
-interface Reaction {
-  id: string
-  message_id: string
-  user_id: string
-  emoji: string
-  profiles?: Profile
-}
+import type { ChatMessage } from '../../../types/database'
+import type { ChatReaction } from '../chatUtils'
 
 interface ChatBubbleProps {
   msg: ChatMessage
   isOwn: boolean
-  reactions: Reaction[]
+  reactions: ChatReaction[]
   currentUserId: string | undefined
   onAddReaction: (messageId: string, emoji: string) => void
   onRemoveReaction: (reactionId: string) => void
+  onImageLoad?: () => void
 }
 
 const COMMON_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏']
 
-export default function ChatBubble({
+function ChatBubble({
   msg,
   isOwn,
   reactions,
   currentUserId,
   onAddReaction,
   onRemoveReaction,
+  onImageLoad,
 }: ChatBubbleProps) {
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
   const sender = (msg as any).profiles
@@ -91,6 +86,8 @@ export default function ChatBubble({
                 <img
                   src={msg.text}
                   alt="Chat media"
+                  decoding="async"
+                  onLoad={onImageLoad}
                   className="h-auto w-full object-cover transition-transform duration-200 hover:scale-102"
                 />
               </a>
@@ -164,3 +161,5 @@ export default function ChatBubble({
     </div>
   )
 }
+
+export default memo(ChatBubble)

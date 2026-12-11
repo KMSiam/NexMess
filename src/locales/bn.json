@@ -417,7 +417,12 @@
     "noMessages": "এখনও কোনো মেসেজ নেই",
     "noMessagesDesc": "মেসের রুমমেটদের সাথে কথা বলা শুরু করুন!",
     "typeMessage": "মেসেজ লিখুন...",
-    "send": "পাঠান"
+    "send": "পাঠান",
+    "loadOlder": "পুরনো মেসেজ লোড করুন",
+    "loadingOlder": "পুরনো মেসেজ লোড হচ্ছে...",
+    "beginningOfChat": "কথোপকথনের শুরু",
+    "loadError": "মেসেজ লোড করতে ব্যর্থ হয়েছে",
+    "sendError": "মেসেজ পাঠানো যায়নি"
   },
   "notifications": {
     "title": "নোটিফিকেশন",

@@ -1,6 +1,12 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import i18n, { changeLanguage, toBengaliDigits } from '../i18n'
-import { formatCurrency, formatNumber, formatLocalizedDate, formatFoodName, mealCutoffLabel } from '../utils'
+import {
+  formatCurrency,
+  formatNumber,
+  formatLocalizedDate,
+  formatFoodName,
+  mealCutoffLabel,
+} from '../utils'
 import en from '../../locales/en.json'
 import bn from '../../locales/bn.json'
 
@@ -24,25 +30,31 @@ describe('i18n Localization Engine', () => {
     expect(Object.keys(bn.finance.actions).sort()).toEqual(Object.keys(en.finance.actions).sort())
     expect(Object.keys(bn.finance.cards).sort()).toEqual(Object.keys(en.finance.cards).sort())
     expect(Object.keys(bn.finance.categories).sort()).toEqual(
-      Object.keys(en.finance.categories).sort(),
+      Object.keys(en.finance.categories).sort()
     )
     expect(Object.keys(bn.finance.fixedModal).sort()).toEqual(
-      Object.keys(en.finance.fixedModal).sort(),
+      Object.keys(en.finance.fixedModal).sort()
     )
-    expect(Object.keys(bn.finance.breakdown).sort()).toEqual(Object.keys(en.finance.breakdown).sort())
+    expect(Object.keys(bn.finance.breakdown).sort()).toEqual(
+      Object.keys(en.finance.breakdown).sort()
+    )
     expect(Object.keys(bn.finance.depositModal).sort()).toEqual(
-      Object.keys(en.finance.depositModal).sort(),
+      Object.keys(en.finance.depositModal).sort()
     )
     expect(Object.keys(bn.finance.expenseModal).sort()).toEqual(
-      Object.keys(en.finance.expenseModal).sort(),
+      Object.keys(en.finance.expenseModal).sort()
     )
     expect(Object.keys(bn.finance.calculator).sort()).toEqual(
-      Object.keys(en.finance.calculator).sort(),
+      Object.keys(en.finance.calculator).sort()
     )
     // Check mess & invite keys
     expect(Object.keys(bn.mess.create).sort()).toEqual(Object.keys(en.mess.create).sort())
     expect(Object.keys(bn.mess.invite).sort()).toEqual(Object.keys(en.mess.invite).sort())
-    expect(Object.keys(bn.settings.messSection).sort()).toEqual(Object.keys(en.settings.messSection).sort())
+    expect(Object.keys(bn.settings.messSection).sort()).toEqual(
+      Object.keys(en.settings.messSection).sort()
+    )
+    // Check chat keys
+    expect(Object.keys(bn.chat).sort()).toEqual(Object.keys(en.chat).sort())
   })
 
   it('correctly provides Bengali translations for key mess terminology', () => {
