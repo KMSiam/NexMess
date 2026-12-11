@@ -214,6 +214,13 @@ describe('AIMarketAssistant Dual Chat (Shared Mess vs Personal)', () => {
     const tabs = Array.from(container.querySelectorAll('[role="tab"]'))
     const sharedTab = tabs.find((el) => el.textContent?.includes('Shared Mess'))
     const personalTab = tabs.find((el) => el.textContent?.includes('Personal'))
+    const desktopWrapper = container.querySelector('[data-testid="ai-scope-tabs-desktop"]')
+    const mobileWrapper = container.querySelector('[data-testid="ai-scope-tabs-mobile"]')
+    expect(desktopWrapper?.className).toContain('hidden sm:block')
+    expect(mobileWrapper?.className).toContain('sm:hidden')
+    const mobileButtons = Array.from(mobileWrapper?.querySelectorAll('[role="tab"]') ?? [])
+    expect(mobileButtons).toHaveLength(2)
+    expect(mobileButtons.every((b) => /\bflex-1\b/.test(b.className))).toBe(true)
     expect(sharedTab?.getAttribute('aria-selected')).toBe('true')
     expect(selectMock).toHaveBeenCalledWith(
       '*, profiles!market_chat_messages_sender_id_fkey(username, avatar_url)'

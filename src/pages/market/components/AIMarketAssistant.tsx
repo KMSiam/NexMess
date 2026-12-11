@@ -658,15 +658,16 @@ export default function AIMarketAssistant() {
               </div>
 
               <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-                <SlidingTabs
-                  layoutId="ai-chat-scope-tabs"
-                  ariaLabel={t('nav.nexmessAi')}
-                  size="sm"
-                  tabs={scopeTabs}
-                  activeTab={activeScope}
-                  onChange={setActiveScope}
-                  className="hidden sm:inline-flex"
-                />
+                <div className="hidden sm:block" data-testid="ai-scope-tabs-desktop">
+                  <SlidingTabs
+                    layoutId="ai-chat-scope-tabs"
+                    ariaLabel={t('nav.nexmessAi')}
+                    size="sm"
+                    tabs={scopeTabs}
+                    activeTab={activeScope}
+                    onChange={setActiveScope}
+                  />
+                </div>
 
                 {activeScope === 'personal' && messages.length > 0 && (
                   <button
@@ -695,7 +696,7 @@ export default function AIMarketAssistant() {
             </div>
 
             {/* Mobile Scope Switcher */}
-            <div className="mt-2 sm:hidden">
+            <div className="mt-2 sm:hidden" data-testid="ai-scope-tabs-mobile">
               <SlidingTabs
                 layoutId="ai-chat-scope-tabs-mobile"
                 ariaLabel={t('nav.nexmessAi')}

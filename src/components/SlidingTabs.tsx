@@ -76,10 +76,17 @@ export default function SlidingTabs<T extends string>({
   const buttonPadding =
     size === 'sm' ? 'px-3 py-1 text-xs' : 'px-3 py-2 text-xs sm:px-3.5 sm:text-sm'
 
+  const hasDisplayOverride = /\b(?:hidden|block|inline-block|flex|inline-flex|grid|inline-grid)\b/.test(
+    className
+  )
+  const stretchOnMobile = fullWidth && !showScrollArrows && tabs.length <= 3
+
   return (
     <div
       className={`bg-nex-elevated rounded-btn border-nex-border/70 relative border p-1 ${
-        fullWidth ? 'w-full max-w-full' : 'inline-flex max-w-full'
+        fullWidth
+          ? 'w-full max-w-full'
+          : `${hasDisplayOverride ? '' : 'inline-flex '}max-w-full`
       } ${className}`}
     >
       {showScrollArrows && scrollState.left && (
@@ -103,7 +110,7 @@ export default function SlidingTabs<T extends string>({
           aria-label={ariaLabel}
           onScroll={showScrollArrows ? updateScrollState : undefined}
           className={`scrollbar-none flex flex-nowrap items-center gap-1 overflow-x-auto scroll-smooth ${
-            fullWidth ? 'w-full sm:justify-between' : ''
+            fullWidth ? (stretchOnMobile ? 'w-full justify-between' : 'w-full sm:justify-between') : ''
           }`}
         >
           {tabs.map(({ key, label, icon: Icon, badge, danger }) => {
@@ -123,7 +130,7 @@ export default function SlidingTabs<T extends string>({
                   })
                 }}
                 className={`relative flex shrink-0 cursor-pointer items-center justify-center rounded-md font-medium whitespace-nowrap transition-colors duration-200 focus:outline-none ${buttonPadding} ${
-                  fullWidth ? 'sm:flex-1' : ''
+                  fullWidth ? (stretchOnMobile ? 'flex-1' : 'sm:flex-1') : ''
                 } ${
                   danger
                     ? isActive
