@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Loader2,
   MapPin,
+  RotateCcw,
   Send,
   Sparkles,
   Users,
@@ -91,7 +92,10 @@ export default function TryNexMessAIWidget({ isBangla }: TryNexMessAIWidgetProps
   useEffect(() => {
     const el = scrollBoxRef.current
     if (!el) return
-    el.scrollTo?.({ top: el.scrollHeight, behavior: 'smooth' })
+    const raf = requestAnimationFrame(() => {
+      el.scrollTo?.({ top: el.scrollHeight, behavior: 'smooth' })
+    })
+    return () => cancelAnimationFrame(raf)
   }, [messages, loading])
 
   const prompts = isBangla
@@ -295,13 +299,40 @@ export default function TryNexMessAIWidget({ isBangla }: TryNexMessAIWidgetProps
           </div>
 
           {/* Right Interactive Sandbox */}
-          <div className="bg-nex-surface flex h-[430px] flex-col select-text">
+          <div className="bg-nex-surface flex h-[460px] flex-col select-text sm:h-[520px]">
+            {/* Compact Sandbox Header */}
+            <div className="border-nex-border bg-nex-elevated/35 flex items-center justify-between gap-2 border-b px-4 py-2.5 sm:px-5">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
+                <span className="text-nex-text truncate text-xs font-semibold">
+                  {isBangla ? 'নেক্সমেস এআই স্যান্ডবক্স' : 'NexMessAI Sandbox'}
+                </span>
+                <span className="text-nex-muted hidden text-[11px] sm:inline">
+                  · {isBangla ? activeArea.labelBn : activeArea.labelEn}
+                </span>
+              </div>
+              {messages.length > 0 && (
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => {
+                    setMessages([])
+                    setErrorMsg(null)
+                  }}
+                  className="text-nex-muted hover:text-nex-text hover:bg-nex-hover inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-45"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>{isBangla ? 'নতুন চ্যাট' : 'Clear'}</span>
+                </button>
+              )}
+            </div>
+
             <div
               ref={scrollBoxRef}
-              className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 sm:p-5"
+              className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-4 py-4 pb-6 sm:px-5"
             >
               {messages.length === 0 ? (
-                <div className="flex h-full flex-col justify-center space-y-4">
+                <div className="flex min-h-full flex-col justify-center space-y-4">
                   <div className="space-y-1 text-center">
                     <p className="text-nex-text text-sm font-bold">
                       {isBangla
@@ -337,23 +368,25 @@ export default function TryNexMessAIWidget({ isBangla }: TryNexMessAIWidgetProps
                       className={`flex ${m.is_ai ? 'justify-start' : 'justify-end'}`}
                     >
                       <div
-                        className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-xs sm:max-w-[82%] ${
+                        className={`overflow-hidden px-4 py-3 ${
                           m.is_ai
-                            ? 'bg-nex-elevated border-nex-border border-l-nex-primary border border-l-4'
-                            : 'bg-nex-primary text-white'
+                            ? 'bg-nex-elevated/85 border-nex-border max-w-[94%] rounded-2xl rounded-tl-sm border shadow-2xs sm:max-w-[90%]'
+                            : 'max-w-[86%] rounded-2xl rounded-br-sm bg-gradient-to-br from-[#355340] to-[#4A6D56] text-white shadow-xs sm:max-w-[78%]'
                         }`}
                       >
                         {m.is_ai ? (
                           <MarkdownRenderer text={m.text} />
                         ) : (
-                          <p className="leading-relaxed whitespace-pre-wrap">{m.text}</p>
+                          <p className="text-[13px] leading-relaxed break-words whitespace-pre-wrap text-white">
+                            {m.text}
+                          </p>
                         )}
                       </div>
                     </div>
                   ))}
                   {loading && (
                     <div className="flex justify-start">
-                      <div className="bg-nex-elevated border-nex-border inline-flex items-center gap-2 rounded-2xl border px-3.5 py-2 text-xs">
+                      <div className="bg-nex-elevated/85 border-nex-border inline-flex items-center gap-2 rounded-2xl rounded-tl-sm border px-3.5 py-2 text-xs shadow-2xs">
                         <Loader2 className="text-nex-primary h-3.5 w-3.5 animate-spin" />
                         <span className="text-nex-muted">
                           {isBangla ? 'নেক্সমেস এআই ভাবছে...' : 'NexMessAI is thinking...'}
