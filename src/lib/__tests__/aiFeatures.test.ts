@@ -154,11 +154,14 @@ describe('Natural-Language Action Co-Pilot', () => {
   it('distinguishes imperative commands from normal Q&A across EN, Banglish, and BN', () => {
     expect(detectActionIntent('Turn off my lunch tomorrow')).toBe(true)
     expect(detectActionIntent('Add 2 guests for dinner today')).toBe(true)
+    expect(detectActionIntent('ajk rater meal ta add koro')).toBe(true)
+    expect(detectActionIntent('kal dupurer lunch off koro')).toBe(true)
     expect(detectActionIntent('Log 650 taka bazaar for chicken')).toBe(true)
     expect(detectActionIntent('কালকে আমার মিল বন্ধ করে দাও')).toBe(true)
     expect(detectActionIntent('Assign Rafi for bazaar duty tomorrow')).toBe(true)
 
     expect(detectActionIntent('How many meals did I eat this month?')).toBe(false)
+    expect(detectActionIntent('ajk rater meal ki?')).toBe(false)
     expect(detectActionIntent("What is today's chicken price in Dhanmondi?")).toBe(false)
     expect(detectActionIntent('Who is on bazaar duty tomorrow?')).toBe(false)
   })

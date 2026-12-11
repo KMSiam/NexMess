@@ -1,10 +1,17 @@
 # 📋 NexMess — Development Progress Log
 
-> **Current Version:** `2.23.1` (`package.json` single source of truth via `APP_VERSION`)  
+> **Current Version:** `2.24.0` (`package.json` single source of truth via `APP_VERSION`)  
 > **Repository:** `KMSiam/NexMess` (`main`) · **Live App:** `https://www.nexmess.shop`  
 > **Companion Docs:** [ROADMAP.md](./ROADMAP.md) · [README.md](../README.md) · [SECURITY.md](./SECURITY.md)
 
 ---
+
+## 🚀 Session Log — December 11, 2026 (`v2.24.0`) — Dual NexMessAI Threads & Banglish Action Co-Pilot
+
+- **Dual AI Chat Architecture (`Shared Mess` + `Personal`):**
+  - Split `/nexmess-ai` ([`AIMarketAssistant.tsx`](../src/pages/market/components/AIMarketAssistant.tsx)) via `SlidingTabs` into **Shared Mess** (default tab: Daily Bazaar Updates, shared prices/recipes/shopping lists) and **Personal** (private 1-on-1 `[YOU]` balance/meal Q&A, Confirm-Before-Save **Action Co-Pilot**, and Clear Chat).
+  - Applied database migration [`dual_market_ai_chats_v2_24.sql`](../sql/dual_market_ai_chats_v2_24.sql): added `visibility` (`'shared' | 'personal'`), `owner_id`, scope-consistency `CHECK` constraints, hardened `SELECT` / `INSERT` / `DELETE` RLS policies (`owner_id = auth.uid()`, blocking client spoofing of `is_ai` / `is_daily_update`), and partitioned `clean_old_market_messages()` to retain 20 messages independently per shared mess thread and per personal user thread.
+  - Updated `market-assistant` Edge Function (`v27` live): scoped `scope: 'shared' | 'personal'`, blocked Action Co-Pilot and `[YOU]` personalization in Shared mode, and expanded `detectActionIntent()` / planner hints in [`actionPlanner.ts`](../supabase/functions/market-assistant/actionPlanner.ts) for Banglish meal commands (e.g. `"ajk rater meal ta add koro"`).
 
 ## 🚀 Session Log — December 11, 2026 (`v2.23.0` – `v2.23.1`) — Massive NexMessAI Suite Expansion
 

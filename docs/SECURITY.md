@@ -28,4 +28,4 @@ NexMess implements the following security practices:
 - **OAuth 2.0** via Supabase Auth (Google provider)
 - **Secure password recovery** flow with email verification
 - **Environment variable isolation** — secrets never bundled in client code
-- **AI Co-Pilot & Edge Function guardrails** — JWT + approved-membership enforcement on private mess AI endpoints, Asia/Dhaka meal cut-off & manager RBAC validation on confirmable AI actions, and strict per-IP/global rate limiting with read-only price cache access on the public landing AI sandbox
+- **AI Co-Pilot & Edge Function guardrails** — JWT + approved-membership enforcement on private mess AI endpoints, `market_chat_messages` row-level scope isolation (`visibility` + `owner_id = auth.uid()`, blocking client `is_ai` / `is_daily_update` spoofing via `INSERT` RLS), Asia/Dhaka meal cut-off & manager RBAC validation on confirmable AI actions (enabled strictly in private Personal mode), and strict per-IP/global rate limiting with read-only price cache access on the public landing AI sandbox

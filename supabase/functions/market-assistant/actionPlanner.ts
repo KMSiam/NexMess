@@ -100,12 +100,12 @@ export function isValidIsoDate(dateStr?: string | null): dateStr is string {
 
 const ACTION_INTENT_PATTERNS: RegExp[] = [
   // Meal toggles & guest meals (EN, Banglish, BN)
-  /\b(turn\s*(on|off)|switch\s*(on|off)|toggle|cancel|skip|enable|disable|set|mark|update|change)\b.{0,35}\b(lunch|dinner|meal|meals|guests?)\b/i,
-  /\b(lunch|dinner|meal|mill)\s*(on|off|cancel|skip|bondho|bondo|chalu)\b/i,
-  /\b(add|remove|set|include)\b.{0,24}\bguests?\b/i,
-  /\bguests?\b.{0,20}\b(add|remove|lagbe|hobe|rakh|koro)\b/i,
-  /(মিল|লাঞ্চ|ডিনার|দুপুরের খাবার|রাতের খাবার).{0,25}(বন্ধ|চালু|অফ|অন|বাতিল|করো|করুন|দাও|দিন)/i,
-  /(মেহমান|গেস্ট).{0,20}(যোগ|অ্যাড|বাদ|রাখো|করো|করুন|থাকবে)/i,
+  /\b(turn\s*(on|off)|switch\s*(on|off)|toggle|cancel|skip|enable|disable|set|mark|update|change|add|remove)\b.{0,35}\b(lunch|dinner|meal|meals|mill|mil|guests?)\b/i,
+  /\b(lunch|dinner|meal|meals|mill|mil|rater(?:\s+(?:meal|mil|khabar))?|dupurer(?:\s+(?:meal|mil|khabar))?)\b.{0,24}\b(on|off|cancel|skip|add|remove|set|update|change|bondho|bondo|chalu|rakh|rakho|daw|dao|din|koro|korun|korben|bad)\b/i,
+  /\b(add|remove|set|include|lagbe)\b.{0,24}\bguests?\b/i,
+  /\bguests?\b.{0,20}\b(add|remove|lagbe|hobe|rakh|rakho|daw|dao|din|koro|korun)\b/i,
+  /(মিল|লাঞ্চ|ডিনার|দুপুরের খাবার|রাতের খাবার).{0,25}(বন্ধ|চালু|অফ|অন|বাতিল|যোগ|অ্যাড|বাদ|রাখো|করো|করুন|দাও|দিন)/i,
+  /(মেহমান|গেস্ট).{0,20}(যোগ|অ্যাড|বাদ|রাখো|করো|করুন|দাও|থাকবে)/i,
   // Expenses logging
   /\b(log|add|record|enter|save|create)\b.{0,30}\b(expense|bazaar|bazar|cost|bill|spent|spend)\b/i,
   /\b(i|we)\s+(spent|bought|paid)\b.{0,35}\b(tk|taka|bdt|৳|\d+)\b/i,
@@ -164,6 +164,7 @@ Supported action objects (include up to 3 in "actions", or [] if purely answerin
    { "type": "assign_bazaar", "username": "Exact member name", "assigned_date": "YYYY-MM-DD" }
 
 Rules:
+- Banglish/Bengali meal terms: "dupur"/"dupurer"/দুপুর = Lunch, "rat"/"rater"/রাত = Dinner, "ajk"/আজ = Today (${params.targetDate}), "kal"/"kalke"/কাল = Tomorrow (${params.tomorrowDate}), "add"/"on"/"chalu"/"rakho" = true, "off"/"bondho"/"cancel"/"bad" = false.
 - Never pretend an action is already saved in the database! Tell the user clearly to tap "Confirm & Apply" below (or explain why it is blocked if a cut-off passed or manager permission is required).
 - Keep "replyText" concise and formatted with clean Markdown.`
 }

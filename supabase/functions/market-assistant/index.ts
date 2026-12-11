@@ -128,6 +128,7 @@ interface RequestBody {
   mess_id?: string
   message?: string
   action?: AssistantAction
+  scope?: 'shared' | 'personal'
   date_str?: string
   history?: ChatHistoryItem[]
   // Voice-to-Bazaar Logger
@@ -365,6 +366,15 @@ Deno.serve(async (req) => {
     }
 
     const { mess_id, message, date_str, history = [] } = body
+    if (body.scope !== undefined && body.scope !== 'shared' && body.scope !== 'personal') {
+      return new Response(JSON.stringify({ error: 'Invalid scope parameter' }), {
+        status: 400,
+        headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+    const chatScope: 'shared' | 'personal' =
+      action === 'chat' && body.scope === 'personal' ? 'personal' : 'shared'
+
     if (!mess_id || typeof mess_id !== 'string' || !UUID_REGEX.test(mess_id)) {
       return new Response(JSON.stringify({ error: 'A valid mess_id UUID is required' }), {
         status: 400,
@@ -962,6 +972,9 @@ Please ask your Mess Manager to configure the location in **Settings > Mess Deta
         )
         .join('\n') || 'No recent expenses logged this month.'
 
+    const isSharedChat = action === 'chat' && chatScope === 'shared'
+    const effectiveAskingUserId = isSharedChat ? null : askingUserId
+
     let memberReadOnlySection = ''
     if (needsInteractiveContext) {
       const currentMonthSnapshot = compileMonthSnapshotText({
@@ -971,7 +984,7 @@ Please ask your Mess Manager to configure the location in **Settings > Mess Deta
         expenses: monthExpenses,
         deposits: (monthDepositsData ?? []) as DepositRow[],
         fixedCosts: (monthFixedData ?? []) as FixedCostRow[],
-        askingUserId,
+        askingUserId: effectiveAskingUserId,
         includeFixedItems: true,
       })
 
@@ -984,7 +997,9 @@ Please ask your Mess Manager to configure the location in **Settings > Mess Deta
 
       const archivedSection =
         archivedReports.length > 0
-          ? archivedReports.map((r) => formatArchivedReportSummary(r, askingUserId)).join('\n')
+          ? archivedReports
+              .map((r) => formatArchivedReportSummary(r, effectiveAskingUserId))
+              .join('\n')
           : 'No archived monthly reports yet.'
 
       const recentUserHistory = Array.isArray(history)
@@ -1011,7 +1026,10 @@ Please ask your Mess Manager to configure the location in **Settings > Mess Deta
             ) {
               const s = archived.summary
               const balLines = s.balances.map((b) => {
-                const youTag = b.user_id && b.user_id === askingUserId ? ' [YOU]' : ''
+                const youTag =
+                  b.user_id && effectiveAskingUserId && b.user_id === effectiveAskingUserId
+                    ? ' [YOU]'
+                    : ''
                 return `- ${b.username || 'Member'}${youTag}: Meals=${b.personal_meals ?? 0} | MealCost=${b.individual_cost ?? 0} | Deposited=${b.total_deposits ?? 0}`
               })
               return `Month ${histMonth} (Archived Report): TotalMeals=${s.totalMeals ?? 0} | Bazaar=${s.totalExpenses ?? 0} | MealRate=${s.mealRate ?? 0} | Fixed=${s.totalFixed ?? 0} | Deposits=${s.totalDeposits ?? 0}\n${balLines.join('\n')}`
@@ -1056,7 +1074,7 @@ Please ask your Mess Manager to configure the location in **Settings > Mess Deta
               expenses: (hExpenses ?? []) as ExpenseRow[],
               deposits: (hDeposits ?? []) as DepositRow[],
               fixedCosts: (hFixed ?? []) as FixedCostRow[],
-              askingUserId,
+              askingUserId: effectiveAskingUserId,
               includeFixedItems: true,
             })
           })
@@ -1078,9 +1096,15 @@ Please ask your Mess Manager to configure the location in **Settings > Mess Deta
         ? mess.rules_and_info.trim().slice(0, 600)
         : 'None set.'
 
+      const scopeHeaderSection = isSharedChat
+        ? `👥 CHAT SPACE: SHARED MESS AI (Visible to ALL roommates in this mess)
+- Focus on Daily Bazaar Updates, live local prices, grocery shopping lists, recipes, and shared mess overview.
+- Action Co-Pilot and private [YOU] personal checks are disabled here. If a member asks for private personal balances/meal edits, expenses logging, notice posting, or bazaar assignments, politely direct them to switch to the **Personal** tab in NexMessAI.`
+        : `👤 ASKING MEMBER: ${callerInfo ? `"${callerInfo.username}" (role: ${callerInfo.role})` : 'Mess Member'}
+(When they ask "I", "my", "amr", or "আমার", answer for the member marked [YOU].)`
+
       memberReadOnlySection = `
-👤 ASKING MEMBER: ${callerInfo ? `"${callerInfo.username}" (role: ${callerInfo.role})` : 'Mess Member'}
-(When they ask "I", "my", "amr", or "আমার", answer for the member marked [YOU].)
+${scopeHeaderSection}
 
 📊 CURRENT MONTH SNAPSHOT (${currentMonth}):
 ${currentMonthSnapshot}
@@ -1106,7 +1130,8 @@ ${noticesText}
 `
     }
 
-    const isActionCommand = action === 'chat' && detectActionIntent(message)
+    const hasActionIntent = action === 'chat' && detectActionIntent(message)
+    const isActionCommand = hasActionIntent && chatScope === 'personal'
     const searchQueryMessage =
       action === 'roommate_chat_mention' ? stripRoommateAiMention(message || '') : message
 
@@ -1146,7 +1171,7 @@ ${noticesText}
     }
 
     const requiresMarketSearch =
-      !isActionCommand &&
+      !hasActionIntent &&
       needsMarketSearch(
         action === 'generate_daily_update' ? 'generate_daily_update' : 'chat',
         searchQueryMessage
@@ -1374,6 +1399,8 @@ No intros, no filler. Straight to the data.`,
           text: responseText,
           is_ai: true,
           is_daily_update: true,
+          visibility: 'shared',
+          owner_id: null,
         })
         .select('id')
         .maybeSingle()
@@ -1385,6 +1412,9 @@ No intros, no filler. Straight to the data.`,
           mess_id,
           text: responseText,
           is_ai: true,
+          is_daily_update: false,
+          visibility: chatScope,
+          owner_id: chatScope === 'personal' ? user!.id : null,
         })
         .select('id')
         .maybeSingle()

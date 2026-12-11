@@ -9,6 +9,9 @@ import {
   Sparkles,
   MapPin,
   User,
+  Users,
+  Lock,
+  Trash2,
   AlertCircle,
   Loader2,
   ArrowRight,
@@ -27,7 +30,9 @@ import {
 import toast from 'react-hot-toast'
 import { usePageTitle } from '../../../hooks/usePageTitle'
 import { createRealtimeChannelName } from '../../../hooks/useRealtimeTable'
+import ConfirmDialog from '../../../components/ConfirmDialog'
 import MarkdownRenderer from '../../../components/MarkdownRenderer'
+import SlidingTabs from '../../../components/SlidingTabs'
 import { sanitizeAppError } from '../../../lib/errorHandler'
 import {
   dhakaToday,
@@ -44,11 +49,15 @@ import {
 import { executeProposedAiAction } from '../../../lib/executeAiAction'
 import AiActionCards from './AiActionCards'
 
+type ChatScope = 'shared' | 'personal'
+
 interface Message {
   id: string
   text: string
   is_ai: boolean
   is_daily_update: boolean
+  visibility?: ChatScope
+  owner_id?: string | null
   created_at: string
   sender_id: string | null
   profiles?: {
@@ -64,14 +73,26 @@ export default function AIMarketAssistant() {
   const { session, user, profile } = useAuthStore()
   const { currentMess, members } = useMessStore()
 
-  const [messages, setMessages] = useState<Message[]>([])
+  const [activeScope, setActiveScope] = useState<ChatScope>('shared')
+  const [messagesByScope, setMessagesByScope] = useState<Record<ChatScope, Message[]>>({
+    shared: [],
+    personal: [],
+  })
+  const [loadingByScope, setLoadingByScope] = useState<Record<ChatScope, boolean>>({
+    shared: false,
+    personal: false,
+  })
   const [inputText, setInputText] = useState('')
-  const [loading, setLoading] = useState(false)
   const [showMobileInfo, setShowMobileInfo] = useState(false)
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false)
+  const [clearingPersonal, setClearingPersonal] = useState(false)
   const [actionPlansByMsgId, setActionPlansByMsgId] = useState<Record<string, ProposedAiAction[]>>({})
   const [appliedActionIds, setAppliedActionIds] = useState<Record<string, boolean>>({})
   const [dismissedActionIds, setDismissedActionIds] = useState<Record<string, boolean>>({})
+
+  const messages = messagesByScope[activeScope]
+  const loading = loadingByScope[activeScope]
 
   const isManager = isApprovedManager(members, user?.id)
   const approvedMemberIds = members
@@ -80,7 +101,9 @@ export default function AIMarketAssistant() {
 
   const chatContainerRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const sharedDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const personalDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const activeSessionKeyRef = useRef<string>('')
 
   const hasLocation = !!currentMess?.location?.trim()
   const messLocation = currentMess?.location?.trim() || ''
@@ -90,7 +113,7 @@ export default function AIMarketAssistant() {
     const container = chatContainerRef.current
     if (!container) return
     container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' })
-  }, [messages, loading])
+  }, [activeScope, messages, loading])
 
   // Auto-resize composer textarea cleanly (1-4 lines)
   useEffect(() => {
@@ -100,25 +123,57 @@ export default function AIMarketAssistant() {
     el.style.height = `${Math.min(el.scrollHeight, 112)}px`
   }, [inputText])
 
-  // Real-time message subscription
-  const fetchMessages = useCallback(async () => {
-    if (!currentMess?.id) return
-    const { data } = await supabase
-      .from('market_chat_messages')
-      .select('*, profiles(username, avatar_url)')
-      .eq('mess_id', currentMess.id)
-      .order('created_at', { ascending: false })
-      .limit(20)
+  // Scoped fetch for Shared Mess vs Private Personal thread
+  const fetchMessages = useCallback(
+    async (scopeToFetch: ChatScope) => {
+      const targetMessId = currentMess?.id
+      const targetUserId = user?.id
+      if (!targetMessId) return
+      if (scopeToFetch === 'personal' && !targetUserId) return
 
-    if (data) {
-      setMessages([...data].reverse() as Message[])
-    }
-  }, [currentMess?.id])
+      const sessionKey = `${targetMessId}:${targetUserId ?? ''}`
+      let query = supabase
+        .from('market_chat_messages')
+        .select('*, profiles(username, avatar_url)')
+        .eq('mess_id', targetMessId)
+        .eq('visibility', scopeToFetch)
+
+      if (scopeToFetch === 'personal') {
+        query = query.eq('owner_id', targetUserId!)
+      }
+
+      const { data } = await query
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(20)
+
+      if (activeSessionKeyRef.current !== sessionKey) return
+      if (data) {
+        setMessagesByScope((prev) => ({
+          ...prev,
+          [scopeToFetch]: [...data].reverse() as Message[],
+        }))
+      }
+    },
+    [currentMess?.id, user?.id]
+  )
 
   useEffect(() => {
     if (!currentMess?.id) return
 
-    void fetchMessages()
+    const sessionKey = `${currentMess.id}:${user?.id ?? ''}`
+    activeSessionKeyRef.current = sessionKey
+    setMessagesByScope({ shared: [], personal: [] })
+    setLoadingByScope({ shared: false, personal: false })
+    setActionPlansByMsgId({})
+    setAppliedActionIds({})
+    setDismissedActionIds({})
+    setConfirmClearOpen(false)
+
+    void fetchMessages('shared')
+    if (user?.id) {
+      void fetchMessages('personal')
+    }
 
     const channel = supabase
       .channel(createRealtimeChannelName(`market-chat-${currentMess.id}`))
@@ -130,23 +185,42 @@ export default function AIMarketAssistant() {
           table: 'market_chat_messages',
           filter: `mess_id=eq.${currentMess.id}`,
         },
-        () => {
-          if (debounceRef.current) clearTimeout(debounceRef.current)
-          debounceRef.current = setTimeout(() => {
-            fetchMessages()
-          }, 300)
+        (payload) => {
+          const rowVis = (payload.new as { visibility?: ChatScope } | null)?.visibility
+          if (rowVis === 'shared' || payload.eventType === 'DELETE') {
+            if (sharedDebounceRef.current) clearTimeout(sharedDebounceRef.current)
+            sharedDebounceRef.current = setTimeout(() => {
+              void fetchMessages('shared')
+            }, 300)
+          }
+          if (user?.id && (rowVis === 'personal' || payload.eventType === 'DELETE')) {
+            if (personalDebounceRef.current) clearTimeout(personalDebounceRef.current)
+            personalDebounceRef.current = setTimeout(() => {
+              void fetchMessages('personal')
+            }, 300)
+          }
         }
       )
       .subscribe()
 
     return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current)
+      if (sharedDebounceRef.current) clearTimeout(sharedDebounceRef.current)
+      if (personalDebounceRef.current) clearTimeout(personalDebounceRef.current)
       supabase.removeChannel(channel)
     }
-  }, [currentMess?.id, fetchMessages])
+  }, [currentMess?.id, user?.id, fetchMessages])
 
   const handleSend = async (textToSend: string) => {
-    if (!textToSend.trim() || !currentMess?.id || !session?.access_token || loading) return
+    const targetScope = activeScope
+    if (
+      !textToSend.trim() ||
+      !currentMess?.id ||
+      !user?.id ||
+      !session?.access_token ||
+      loadingByScope[targetScope]
+    ) {
+      return
+    }
 
     const userMessageText = textToSend.trim()
     setInputText('')
@@ -157,24 +231,34 @@ export default function AIMarketAssistant() {
       text: userMessageText,
       is_ai: false,
       is_daily_update: false,
+      visibility: targetScope,
+      owner_id: targetScope === 'personal' ? user.id : null,
       created_at: new Date().toISOString(),
-      sender_id: user?.id || null,
+      sender_id: user.id,
       profiles: {
         username: profile?.username || 'Member',
         avatar_url: profile?.avatar_url || null,
       },
     }
-    setMessages((prev) => [...prev, optimisticUserMessage])
-    setLoading(true)
+    const chatHistory = messagesByScope[targetScope]
+      .slice(-6)
+      .map((m) => ({ text: m.text, is_ai: m.is_ai }))
+
+    setMessagesByScope((prev) => ({
+      ...prev,
+      [targetScope]: [...prev[targetScope], optimisticUserMessage],
+    }))
+    setLoadingByScope((prev) => ({ ...prev, [targetScope]: true }))
 
     try {
-      const chatHistory = messages.slice(-6).map((m) => ({ text: m.text, is_ai: m.is_ai }))
-
       const { error: insertErr } = await supabase.from('market_chat_messages').insert({
         mess_id: currentMess.id,
-        sender_id: user?.id || null,
+        sender_id: user.id,
         text: userMessageText,
         is_ai: false,
+        is_daily_update: false,
+        visibility: targetScope,
+        owner_id: targetScope === 'personal' ? user.id : null,
       })
       if (insertErr) throw insertErr
 
@@ -183,6 +267,7 @@ export default function AIMarketAssistant() {
           mess_id: currentMess.id,
           message: userMessageText,
           action: 'chat',
+          scope: targetScope,
           history: chatHistory,
           date_str: dhakaToday(),
         },
@@ -199,26 +284,56 @@ export default function AIMarketAssistant() {
       }
 
       if (res.text) {
-        setMessages((prev) => [
+        setMessagesByScope((prev) => ({
           ...prev,
-          {
-            id: aiMessageId,
-            text: res.text,
-            is_ai: true,
-            is_daily_update: false,
-            created_at: new Date().toISOString(),
-            sender_id: null,
-          },
-        ])
+          [targetScope]: [
+            ...prev[targetScope],
+            {
+              id: aiMessageId,
+              text: res.text,
+              is_ai: true,
+              is_daily_update: false,
+              visibility: targetScope,
+              owner_id: targetScope === 'personal' ? user.id : null,
+              created_at: new Date().toISOString(),
+              sender_id: null,
+            },
+          ],
+        }))
       }
 
-      void fetchMessages()
+      void fetchMessages(targetScope)
     } catch (error: unknown) {
       toast.error(sanitizeAppError(error, 'Error communicating with AI assistant.'))
       console.error(error)
-      setMessages((prev) => prev.filter((m) => m.id !== tempId))
+      setMessagesByScope((prev) => ({
+        ...prev,
+        [targetScope]: prev[targetScope].filter((m) => m.id !== tempId),
+      }))
     } finally {
-      setLoading(false)
+      setLoadingByScope((prev) => ({ ...prev, [targetScope]: false }))
+    }
+  }
+
+  const handleClearPersonalChat = async () => {
+    if (!currentMess?.id || !user?.id || clearingPersonal) return
+    setClearingPersonal(true)
+    try {
+      const { error } = await supabase
+        .from('market_chat_messages')
+        .delete()
+        .eq('mess_id', currentMess.id)
+        .eq('visibility', 'personal')
+        .eq('owner_id', user.id)
+
+      if (error) throw error
+      setMessagesByScope((prev) => ({ ...prev, personal: [] }))
+      toast.success(t('market.ai.scopes.clearedSuccess'))
+    } catch (err) {
+      toast.error(sanitizeAppError(err, 'Could not clear personal chat.'))
+    } finally {
+      setClearingPersonal(false)
+      setConfirmClearOpen(false)
     }
   }
 
@@ -267,7 +382,7 @@ export default function AIMarketAssistant() {
     }
   }
 
-  const suggestions = [
+  const sharedSuggestions = [
     {
       icon: BarChart3,
       label: isBangla ? 'দৈনিক বাজার দর' : 'Daily price report',
@@ -302,27 +417,50 @@ export default function AIMarketAssistant() {
     },
   ]
 
+  const personalSuggestions = [
+    {
+      icon: User,
+      label: isBangla ? 'আমার মিল ও ব্যালেন্স' : 'My meals & balance',
+      text: isBangla
+        ? 'চলতি মাসে আমার মোট মিল কতগুলো এবং আমার বর্তমান ব্যালেন্স কত?'
+        : 'How many total meals do I have and what is my current net balance this month?',
+      chipClass: 'text-nex-primary-ink bg-nex-primary-light',
+    },
+    sharedSuggestions[0],
+    sharedSuggestions[2],
+    sharedSuggestions[3],
+  ]
+
+  const suggestions = activeScope === 'personal' ? personalSuggestions : sharedSuggestions
+
+  const scopeTabs = [
+    { key: 'shared' as const, label: t('market.ai.scopes.shared'), icon: Users },
+    { key: 'personal' as const, label: t('market.ai.scopes.personal'), icon: Lock },
+  ]
+
   const capabilities = isBangla
     ? [
         'এলাকাভিত্তিক বাজার দর ও রেফারেন্স',
         'পরিমাণসহ বাজারের ফর্দ',
         'মেসের মিল, বাজেট ও রুটিন তথ্য',
-        'স্মার্ট কমান্ডে মিল ও খরচ আপডেট',
+        'পার্সোনাল চ্যাটে কমান্ড দিয়ে মিল ও খরচ আপডেট',
       ]
     : [
         'Live local prices with sources',
         'Shopping lists with quantities',
         'Mess meals, budget & routine Q&A',
-        'Natural-language meal & expense actions',
+        'Private meal & expense Co-Pilot in Personal',
       ]
 
   const commandExamples = isBangla
     ? [
+        'ajk rater meal ta add koro',
         'কালকে আমার দুপুরের মিল বন্ধ করে দাও',
         'আজকের বাজারে ৪৫০ টাকা মুরগি ও সবজি খরচ যোগ করো',
       ]
     : [
         'Turn off my lunch tomorrow',
+        'ajk rater meal ta add koro',
         'Log 450 taka bazaar for chicken and vegetables',
       ]
 
@@ -420,22 +558,38 @@ export default function AIMarketAssistant() {
                 ))}
               </div>
 
-              <div className="border-nex-border space-y-1.5 border-t pt-2.5">
-                <span className="text-nex-muted block text-[10px] font-semibold tracking-wider uppercase">
-                  {t('market.ai.actions.tryCommand')}
-                </span>
-                {commandExamples.map((cmd) => (
+              {activeScope === 'personal' ? (
+                <div className="border-nex-border space-y-1.5 border-t pt-2.5">
+                  <span className="text-nex-muted block text-[10px] font-semibold tracking-wider uppercase">
+                    {t('market.ai.actions.tryCommand')}
+                  </span>
+                  {commandExamples.map((cmd) => (
+                    <button
+                      key={cmd}
+                      type="button"
+                      onClick={() => handlePrefillCommand(cmd)}
+                      disabled={loading}
+                      className="border-nex-primary/25 bg-nex-primary-light/50 hover:bg-nex-primary-light text-nex-primary-ink block w-full cursor-pointer truncate rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-medium transition-colors"
+                    >
+                      “{cmd}”
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="border-nex-border border-t pt-2.5">
                   <button
-                    key={cmd}
                     type="button"
-                    onClick={() => handlePrefillCommand(cmd)}
-                    disabled={loading}
-                    className="border-nex-primary/25 bg-nex-primary-light/50 hover:bg-nex-primary-light text-nex-primary-ink block w-full cursor-pointer truncate rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-medium transition-colors"
+                    onClick={() => setActiveScope('personal')}
+                    className="border-nex-primary/25 bg-nex-primary-light/50 hover:bg-nex-primary-light text-nex-primary-ink flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-[11px] font-medium transition-colors"
                   >
-                    “{cmd}”
+                    <span className="inline-flex min-w-0 items-center gap-1.5">
+                      <Lock className="h-3 w-3 shrink-0" />
+                      <span className="truncate">{t('market.ai.scopes.switchToPersonal')}</span>
+                    </span>
+                    <ArrowRight className="h-3 w-3 shrink-0" />
                   </button>
-                ))}
-              </div>
+                </div>
+              )}
             </div>
           )}
         </aside>
@@ -443,42 +597,98 @@ export default function AIMarketAssistant() {
         {/* Main Chat Workspace (edge-to-edge on mobile, crisp card on md+) */}
         <section className="bg-nex-bg md:bg-nex-surface md:border-nex-border md:rounded-card md:shadow-card flex h-full min-h-0 flex-col overflow-hidden md:border">
           {/* Unified Compact Chat Header */}
-          <header className="border-nex-border/80 bg-nex-surface/95 flex shrink-0 items-center justify-between gap-3 border-b px-4 py-2.5 backdrop-blur-sm sm:px-5 sm:py-3">
-            <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#2F4B39] via-[#3A5643] to-emerald-600 text-white shadow-xs">
-                <Sparkles className="h-4.5 w-4.5" />
+          <header className="border-nex-border/80 bg-nex-surface/95 shrink-0 border-b px-4 py-2.5 backdrop-blur-sm sm:px-5 sm:py-3">
+            <div className="flex items-center justify-between gap-2 sm:gap-3">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#2F4B39] via-[#3A5643] to-emerald-600 text-white shadow-xs">
+                  <Sparkles className="h-4.5 w-4.5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h1 className="text-nex-text truncate text-sm font-bold sm:text-base">
+                      {t('nav.nexmessAi')}
+                    </h1>
+                    <span
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        activeScope === 'personal'
+                          ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-nex-primary-light text-nex-primary-ink'
+                      }`}
+                    >
+                      {activeScope === 'personal' ? (
+                        <Lock className="h-2.5 w-2.5" />
+                      ) : (
+                        <Users className="h-2.5 w-2.5" />
+                      )}
+                      <span className="hidden xl:inline">
+                        {activeScope === 'personal'
+                          ? t('market.ai.scopes.personalBadge')
+                          : t('market.ai.scopes.sharedBadge')}
+                      </span>
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${
+                        hasLocation ? 'animate-pulse bg-emerald-500' : 'bg-amber-500'
+                      }`}
+                    />
+                    <p className="text-nex-muted truncate text-[11px]">
+                      {hasLocation ? messLocation : t('market.ai.unconfigured')}
+                    </p>
+                  </div>
+                </div>
               </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h1 className="text-nex-text truncate text-sm font-bold sm:text-base">
-                    {t('nav.nexmessAi')}
-                  </h1>
-                  <span className="bg-nex-primary-light text-nex-primary hidden rounded-full px-2 py-0.5 text-[10px] font-semibold sm:inline-flex dark:text-emerald-400">
-                    Gemini
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span
-                    className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${
-                      hasLocation ? 'animate-pulse bg-emerald-500' : 'bg-amber-500'
-                    }`}
-                  />
-                  <p className="text-nex-muted truncate text-[11px]">
-                    {hasLocation ? messLocation : t('market.ai.unconfigured')}
-                  </p>
-                </div>
+
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                <SlidingTabs
+                  layoutId="ai-chat-scope-tabs"
+                  ariaLabel={t('nav.nexmessAi')}
+                  size="sm"
+                  tabs={scopeTabs}
+                  activeTab={activeScope}
+                  onChange={setActiveScope}
+                  className="hidden sm:inline-flex"
+                />
+
+                {activeScope === 'personal' && messages.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={loading || clearingPersonal}
+                    onClick={() => setConfirmClearOpen(true)}
+                    className="border-nex-border bg-nex-elevated/80 hover:bg-nex-danger-light hover:text-nex-danger text-nex-muted inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border px-2.5 text-[11px] font-medium transition-colors disabled:opacity-45"
+                    aria-label={t('market.ai.scopes.clearChat')}
+                    data-testid="clear-personal-ai-btn"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span className="hidden md:inline">{t('market.ai.scopes.clearChat')}</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowMobileInfo((prev) => !prev)}
+                  className="border-nex-border bg-nex-elevated/80 hover:bg-nex-hover text-nex-muted hover:text-nex-text flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border transition-colors lg:hidden"
+                  aria-label={isBangla ? 'সহকারীর তথ্য' : 'Assistant info'}
+                  aria-expanded={showMobileInfo}
+                >
+                  {showMobileInfo ? <X className="h-4 w-4" /> : <Info className="h-4 w-4" />}
+                </button>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowMobileInfo((prev) => !prev)}
-              className="border-nex-border bg-nex-elevated/80 hover:bg-nex-hover text-nex-muted hover:text-nex-text flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border transition-colors lg:hidden"
-              aria-label={isBangla ? 'সহকারীর তথ্য' : 'Assistant info'}
-              aria-expanded={showMobileInfo}
-            >
-              {showMobileInfo ? <X className="h-4 w-4" /> : <Info className="h-4 w-4" />}
-            </button>
+            {/* Mobile Scope Switcher */}
+            <div className="mt-2 sm:hidden">
+              <SlidingTabs
+                layoutId="ai-chat-scope-tabs-mobile"
+                ariaLabel={t('nav.nexmessAi')}
+                size="sm"
+                fullWidth
+                tabs={scopeTabs}
+                activeTab={activeScope}
+                onChange={setActiveScope}
+              />
+            </div>
           </header>
 
           {/* Expandable Mobile/Tablet Info Sheet */}
@@ -518,18 +728,26 @@ export default function AIMarketAssistant() {
                 </div>
                 <h2 className="text-nex-text text-base font-bold sm:text-lg">
                   {hasLocation
-                    ? isBangla
-                      ? 'হ্যালো! আমি নেক্সমেসএআই 👋'
-                      : "Hey! I'm NexMessAI 👋"
+                    ? activeScope === 'personal'
+                      ? isBangla
+                        ? 'আপনার ব্যক্তিগত নেক্সমেস এআই 🔒'
+                        : 'Your Personal NexMessAI 🔒'
+                      : isBangla
+                        ? 'মেস এআই — সবার জন্য 👋'
+                        : 'Shared Mess NexMessAI 👋'
                     : isBangla
                       ? 'মেসের লোকেশন প্রয়োজন'
                       : 'Location Required'}
                 </h2>
                 <p className="text-nex-muted mt-1.5 max-w-sm text-xs leading-relaxed sm:text-sm">
                   {hasLocation
-                    ? isBangla
-                      ? 'আজকের বাজার দর, ফর্দ তৈরি অথবা মেস খরচের বাজেট যাচাই করতে যে কোনো প্রশ্ন করুন।'
-                      : "Ask me about today's grocery prices, build a shopping list, or review your mess budget."
+                    ? activeScope === 'personal'
+                      ? isBangla
+                        ? 'আপনার ব্যক্তিগত মিল ও ব্যালেন্স দেখুন বা ইংরেজি, বাংলা ও বাংলিশ কমান্ড দিয়ে মিল/খরচ আপডেট করুন।'
+                        : 'Check your personal meals & balance privately, or run Confirm-Before-Save meal and expense actions.'
+                      : isBangla
+                        ? 'দৈনিক বাজার দর, ফর্দ তৈরি ও মেস বাজেট প্ল্যানিং সবার সাথে শেয়ার করে দেখুন।'
+                        : "Daily bazaar updates, live local grocery prices, shopping lists, and shared mess planning."
                     : isBangla
                       ? 'আপনার এলাকার বাজার দর দেখতে সেটিংস → মেস তথ্য থেকে অবস্থান যোগ করুন।'
                       : 'Set your mess location in Settings → Mess Info to unlock local market insights.'}
@@ -770,9 +988,13 @@ export default function AIMarketAssistant() {
                   onChange={(e) => setInputText(e.target.value)}
                   onKeyDown={handleComposerKeyDown}
                   placeholder={
-                    isBangla
-                      ? 'বাজার দর, ফর্দ বা বাজেট নিয়ে জিজ্ঞাসা করুন...'
-                      : 'Ask about prices, lists, or budget...'
+                    activeScope === 'personal'
+                      ? isBangla
+                        ? 'ব্যক্তিগত মিল, ব্যালেন্স বা কমান্ড লিখুন (যেমন: ajk rater meal ta add koro)...'
+                        : 'Ask privately or run a command (e.g. "Turn off my lunch tomorrow")...'
+                      : isBangla
+                        ? 'বাজার দর, ফর্দ বা বাজেট নিয়ে জিজ্ঞাসা করুন...'
+                        : 'Ask about prices, lists, or shared mess plan...'
                   }
                   className="text-nex-text placeholder:text-nex-muted max-h-28 min-h-[24px] flex-1 resize-none bg-transparent py-1 text-base leading-snug focus:outline-none sm:text-sm"
                   disabled={loading}
@@ -796,6 +1018,16 @@ export default function AIMarketAssistant() {
           </div>
         </section>
       </div>
+
+      <ConfirmDialog
+        open={confirmClearOpen}
+        title={t('market.ai.scopes.clearConfirmTitle')}
+        message={t('market.ai.scopes.clearConfirmMessage')}
+        confirmText={t('market.ai.scopes.clearChat')}
+        variant="danger"
+        onConfirm={() => void handleClearPersonalChat()}
+        onCancel={() => setConfirmClearOpen(false)}
+      />
     </div>
   )
 }

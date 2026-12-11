@@ -431,6 +431,17 @@
         "dismiss": "Dismiss",
         "applied": "Applied",
         "tryCommand": "Try Action Co-Pilot"
+      },
+      "scopes": {
+        "shared": "Shared Mess",
+        "personal": "Personal",
+        "sharedBadge": "Visible to mess",
+        "personalBadge": "Private to you",
+        "clearChat": "Clear",
+        "clearConfirmTitle": "Clear Personal AI Chat",
+        "clearConfirmMessage": "Delete all messages in your private Personal AI chat? This cannot be undone.",
+        "clearedSuccess": "Personal AI chat cleared",
+        "switchToPersonal": "Open Personal AI for private balance & actions"
       }
     }
   },
