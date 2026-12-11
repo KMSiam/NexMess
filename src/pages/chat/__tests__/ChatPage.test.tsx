@@ -7,7 +7,9 @@ import i18n, { changeLanguage } from '../../../lib/i18n'
 import {
   CHAT_PAGE_SIZE,
   CHAT_SCROLL_TOP_THRESHOLD,
+  detectRoommateAiMention,
   getOldestPersistedMessage,
+  isAiChatMessage,
   isNearChatBottom,
   mergePageReactions,
   mergeRealtimeInsertMessage,
@@ -574,5 +576,43 @@ describe('ChatPage pagination and continuous scroll', () => {
 
     expect(container.textContent).toContain('Mess2 Message #03')
     expect(container.textContent).not.toContain('Stale Mess1 Msg')
+  })
+
+  it('renders NexMessAI system bubbles and supports @ai tag insertion', async () => {
+    expect(detectRoommateAiMention('@ai who has bazaar duty?')).toBe(true)
+    expect(detectRoommateAiMention('hello roommates')).toBe(false)
+
+    const aiReply = makeMessage(16, {
+      id: 'msg-ai-1',
+      sender_id: null,
+      message_type: 'system',
+      text: '**Siam** is on bazaar duty tomorrow.',
+      profiles: undefined,
+    })
+    expect(isAiChatMessage(aiReply)).toBe(true)
+
+    setupSupabaseMocks([makeMessage(1), aiReply])
+
+    await act(async () => {
+      root.render(
+        <I18nextProvider i18n={i18n}>
+          <ChatPage />
+        </I18nextProvider>
+      )
+    })
+    await flushReactMicrotasks()
+
+    expect(container.textContent).toContain('NexMessAI')
+    expect(container.textContent).toContain('Siam is on bazaar duty tomorrow.')
+
+    const tagBtn = container.querySelector('[data-testid="chat-tag-ai-btn"]') as HTMLButtonElement | null
+    const inputEl = container.querySelector('#chat-input') as HTMLInputElement | null
+    expect(tagBtn).not.toBeNull()
+    expect(inputEl).not.toBeNull()
+
+    await act(async () => {
+      tagBtn?.click()
+    })
+    expect(inputEl?.value).toBe('@ai ')
   })
 })

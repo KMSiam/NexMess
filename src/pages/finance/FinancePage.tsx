@@ -38,7 +38,7 @@ export default function FinancePage() {
   const { t } = useTranslation()
   usePageTitle(t('nav.finance'))
 
-  const { user, profile } = useAuthStore()
+  const { user, profile, session } = useAuthStore()
   const { currentMess, members, fetchMembers } = useMessStore()
   const [searchParams, setSearchParams] = useSearchParams()
   const tabParam = searchParams.get('tab') as Tab | null
@@ -532,15 +532,17 @@ export default function FinancePage() {
       const monthStartStr = format(monthDate, 'yyyy-MM-dd')
       const monthEndStr = format(endOfMonth(monthDate), 'yyyy-MM-dd')
 
-      const [{ data: rawMeals, error: mealsError }, { buildReportPdf }] = await Promise.all([
-        supabase
-          .from('meals')
-          .select('date, user_id, lunch, dinner, guest_lunch, guest_dinner, profiles(username)')
-          .eq('mess_id', currentMess.id)
-          .gte('date', monthStartStr)
-          .lte('date', monthEndStr),
-        import('../../lib/reportPdf'),
-      ])
+      const [{ data: rawMeals, error: mealsError }, { buildReportPdf }, { fetchPdfExecutiveSummary }] =
+        await Promise.all([
+          supabase
+            .from('meals')
+            .select('date, user_id, lunch, dinner, guest_lunch, guest_dinner, profiles(username)')
+            .eq('mess_id', currentMess.id)
+            .gte('date', monthStartStr)
+            .lte('date', monthEndStr),
+          import('../../lib/reportPdf'),
+          import('../../lib/pdfAiSummary'),
+        ])
 
       if (mealsError) throw mealsError
 
@@ -577,7 +579,7 @@ export default function FinancePage() {
           note: d.note || '',
         }))
 
-      buildReportPdf({
+      const reportPayload = {
         messName: currentMess.name,
         messLocation: currentMess.location,
         month: currentMonth,
@@ -597,6 +599,17 @@ export default function FinancePage() {
         dailyExpenses,
         dailyMeals,
         dailyDeposits,
+      }
+
+      const aiExecutiveSummary = await fetchPdfExecutiveSummary({
+        messId: currentMess.id,
+        reportData: reportPayload,
+        accessToken: session?.access_token,
+      })
+
+      buildReportPdf({
+        ...reportPayload,
+        aiExecutiveSummary,
       })
       toast.success(t('finance.history.downloadedToast'))
     } catch (err) {

@@ -145,4 +145,46 @@ describe('PDF Report Generation Utilities', () => {
     // All 30 days should fit cleanly on a single landscape matrix page (3 total pages)
     expect(lastPage).toBe(3)
   })
+
+  it('renders an AI Executive Summary card cleanly inside the monthly PDF', () => {
+    const withAiSummary: ReportData = {
+      messName: 'BachelorPoint / Dhaka',
+      messLocation: 'Dhanmondi, Dhaka',
+      month: '2026-11',
+      generatedBy: 'Siam',
+      isArchived: true,
+      totalExpenses: 15450,
+      totalDeposits: 25000,
+      totalFixed: 8000,
+      mealRate: 51.5,
+      totalMeals: 300,
+      financeMembersCount: 2,
+      members: [
+        { user_id: 'u1', username: 'Siam', status: 'approved', meals: 150, mealCost: 7725, deposited: 15000 },
+        { user_id: 'u2', username: 'Rakib', status: 'approved', meals: 150, mealCost: 7725, deposited: 10000 },
+      ],
+      fixedCosts: [{ description: 'rent (House)', amount: 8000 }],
+      settlements: [],
+      dailyExpenses: [
+        { date: '2026-11-05', category: 'bazaar', description: 'Rice & Oil', amount: 15450, logged_by: 'Siam' },
+      ],
+      dailyDeposits: [{ date: '2026-11-02', username: 'Siam', amount: 15000, note: 'Bkash' }],
+      dailyMeals: [
+        { date: '2026-11-01', user_id: 'u1', username: 'Siam', lunch: true, dinner: true, guest_lunch: 0, guest_dinner: 0 },
+      ],
+      aiExecutiveSummary: {
+        headline: 'November stayed under budget at Tk 51.50/meal across 300 total meals.',
+        bullets: [
+          'Bazaar spending totaled Tk 15,450 alongside Tk 8,000 fixed bills.',
+          'Verified deposits of Tk 25,000 left a Tk 1,550 treasury surplus.',
+          'Both members maintained balanced meal participation all month.',
+        ],
+        recommendation: 'Keep collecting deposits before the 5th to sustain zero deficit.',
+        source: 'ai',
+      },
+    }
+
+    const doc = buildReportPdf(withAiSummary, { download: false })
+    expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(2)
+  })
 })

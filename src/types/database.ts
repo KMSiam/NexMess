@@ -101,7 +101,7 @@ export interface MarketSchedule {
 export interface ChatMessage {
   id: string
   mess_id: string
-  sender_id: string
+  sender_id: string | null
   text: string
   message_type: 'text' | 'image' | 'system'
   created_at: string

@@ -47,6 +47,10 @@ describe('i18n Localization Engine', () => {
     expect(Object.keys(bn.finance.calculator).sort()).toEqual(
       Object.keys(en.finance.calculator).sort()
     )
+    expect(Object.keys(bn.finance.voice).sort()).toEqual(Object.keys(en.finance.voice).sort())
+    expect(Object.keys(bn.market.ai.actions).sort()).toEqual(
+      Object.keys(en.market.ai.actions).sort()
+    )
     // Check mess & invite keys
     expect(Object.keys(bn.mess.create).sort()).toEqual(Object.keys(en.mess.create).sort())
     expect(Object.keys(bn.mess.invite).sort()).toEqual(Object.keys(en.mess.invite).sort())

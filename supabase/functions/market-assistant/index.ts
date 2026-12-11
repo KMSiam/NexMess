@@ -11,11 +11,13 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import {
   AiRoutingError,
   buildAiRouteConfigFromEnv,
+  extractJsonFromAiText,
   generateWithFallback,
   type ChatMessageTurn,
 } from './aiRouter.ts'
 import {
   buildSearchConfigFromEnv,
+  extractSearchArea,
   needsMarketSearch,
   searchMarketPrices,
   type SearchCacheStore,
@@ -35,6 +37,32 @@ import {
   type MonthlyReportSummaryRow,
   type RoutineRow,
 } from './messContext.ts'
+import {
+  buildVoiceBazaarSystemPrompt,
+  isSupportedVoiceMimeType,
+  sanitizeParsedVoiceBazaar,
+} from './voiceBazaar.ts'
+import {
+  buildActionPlannerInstructions,
+  detectActionIntent,
+  validateAndBuildProposedActions,
+  type ProposedAiAction,
+} from './actionPlanner.ts'
+import {
+  buildPdfSummaryPrompt,
+  normalizePdfAiSummary,
+  type PdfSummarySnapshotInput,
+} from './pdfSummary.ts'
+import {
+  buildRoommateChatSystemAddon,
+  stripRoommateAiMention,
+  type RoommateContextMessage,
+} from './roommateChat.ts'
+import {
+  buildPublicDemoSystemPrompt,
+  checkDemoRateLimit,
+  SAMPLE_DEMO_AREA_SNAPSHOT,
+} from './publicDemo.ts'
 
 const ALLOWED_ORIGINS = new Set([
   'https://www.nexmess.shop',
@@ -69,6 +97,24 @@ function timingSafeEqual(a: string, b: string): boolean {
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/
+const MONTH_REGEX = /^\d{4}-(?:0[1-9]|1[0-2])$/
+
+const VALID_ACTIONS = new Set([
+  'chat',
+  'generate_daily_update',
+  'parse_bazaar_voice',
+  'generate_pdf_summary',
+  'roommate_chat_mention',
+  'public_demo',
+])
+
+type AssistantAction =
+  | 'chat'
+  | 'generate_daily_update'
+  | 'parse_bazaar_voice'
+  | 'generate_pdf_summary'
+  | 'roommate_chat_mention'
+  | 'public_demo'
 
 interface ChatHistoryItem {
   text: string
@@ -76,16 +122,30 @@ interface ChatHistoryItem {
 }
 
 interface RequestBody {
-  mess_id: string
+  mess_id?: string
   message?: string
-  action?: 'chat' | 'generate_daily_update'
-  date_str?: string // YYYY-MM-DD local date from client
+  action?: AssistantAction
+  date_str?: string
   history?: ChatHistoryItem[]
+  // Voice-to-Bazaar Logger
+  transcript?: string
+  audio_base64?: string
+  audio_mime_type?: string
+  language_hint?: string
+  // PDF Executive Summary
+  month?: string
+  report_id?: string
+  force_refresh?: boolean
+  snapshot?: PdfSummarySnapshotInput
+  // Roommate Chat @ai mention
+  recent_messages?: RoommateContextMessage[]
+  // Public Landing Page Demo
+  area?: string
 }
 
 // ─── In-Memory Sliding Window Rate Limiter ───
 const RATE_LIMIT_WINDOW_MS = 3 * 60 * 1000 // 3 minutes
-const MAX_REQUESTS_PER_WINDOW = 20 // 20 requests per window
+const MAX_REQUESTS_PER_WINDOW = 20
 const rateLimitMap = new Map<string, { count: number; windowStart: number }>()
 
 function checkEdgeRateLimit(identifier: string): boolean {
@@ -105,9 +165,33 @@ function checkEdgeRateLimit(identifier: string): boolean {
   return true
 }
 
+function getDhakaClockNow(): { dateStr: string; tomorrowStr: string; hour: number } {
+  const bstMs = Date.now() + 6 * 60 * 60 * 1000
+  const bst = new Date(bstMs)
+  const tomorrow = new Date(bstMs + 24 * 60 * 60 * 1000)
+  return {
+    dateStr: bst.toISOString().slice(0, 10),
+    tomorrowStr: tomorrow.toISOString().slice(0, 10),
+    hour: bst.getUTCHours(),
+  }
+}
+
+function addDaysIso(dateStr: string, delta: number): string {
+  const [y, m, d] = dateStr.split('-').map(Number)
+  const dt = new Date(Date.UTC(y, m - 1, d + delta))
+  return dt.toISOString().slice(0, 10)
+}
+
+function extractClientIp(req: Request): string {
+  const cfIp = req.headers.get('cf-connecting-ip')?.trim()
+  if (cfIp) return cfIp
+  const forwarded = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+  if (forwarded) return forwarded
+  return 'anonymous'
+}
+
 Deno.serve(async (req) => {
   const CORS = getCorsHeaders(req)
-  // CORS Preflight
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: CORS })
   }
@@ -122,6 +206,119 @@ Deno.serve(async (req) => {
       })
     }
 
+    // Parse request body early so `public_demo` can use IP rate-limiting without JWT
+    let body: RequestBody
+    try {
+      body = await req.json()
+    } catch {
+      return new Response(JSON.stringify({ error: 'Invalid JSON payload' }), {
+        status: 400,
+        headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
+    const action = (body.action ?? 'chat') as AssistantAction
+    if (!VALID_ACTIONS.has(action)) {
+      return new Response(JSON.stringify({ error: 'Invalid action parameter' }), {
+        status: 400,
+        headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
+    const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? ''
+    const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
+    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+    const serviceSupabase = createClient(supabaseUrl, serviceRoleKey)
+    const dhakaClock = getDhakaClockNow()
+
+    // ─── PUBLIC LANDING DEMO BRANCH (Strictly Sandboxed, IP Rate-Limited) ───
+    if (action === 'public_demo') {
+      const clientIp = extractClientIp(req)
+      if (!checkDemoRateLimit(clientIp)) {
+        return new Response(
+          JSON.stringify({
+            error:
+              'Demo limit reached for now. Create a free NexMess account for full AI access!',
+          }),
+          {
+            status: 429,
+            headers: { ...CORS, 'Content-Type': 'application/json', 'Retry-After': '600' },
+          }
+        )
+      }
+
+      const demoPrompt = typeof body.message === 'string' ? body.message.trim() : ''
+      if (!demoPrompt || demoPrompt.length > 320) {
+        return new Response(
+          JSON.stringify({ error: 'Please enter a demo question (1-320 characters).' }),
+          {
+            status: 400,
+            headers: { ...CORS, 'Content-Type': 'application/json' },
+          }
+        )
+      }
+
+      const selectedArea =
+        typeof body.area === 'string' && body.area in SAMPLE_DEMO_AREA_SNAPSHOT
+          ? body.area
+          : 'Dhanmondi, Dhaka'
+
+      // Read-only cache lookup (never triggers paid Exa/Tavily calls for anonymous visitors)
+      const normArea = extractSearchArea(selectedArea)
+        .toLowerCase()
+        .replace(/[^a-z0-9\u0980-\u09ff]+/g, '_')
+      const cacheKey = `v2:${normArea}:${dhakaClock.dateStr}:daily_staples`
+      const { data: cachedPrice } = await serviceSupabase
+        .from('market_price_cache')
+        .select('summary')
+        .eq('cache_key', cacheKey)
+        .gt('expires_at', new Date().toISOString())
+        .maybeSingle()
+
+      const turns: ChatMessageTurn[] = []
+      const safeDemoHistory = Array.isArray(body.history) ? body.history.slice(-4) : []
+      for (const h of safeDemoHistory) {
+        if (h && typeof h.text === 'string' && h.text.trim()) {
+          turns.push({
+            role: h.is_ai ? 'assistant' : 'user',
+            text: h.text.trim().slice(0, 320),
+          })
+        }
+      }
+      turns.push({ role: 'user', text: demoPrompt })
+
+      const demoSystemPrompt = buildPublicDemoSystemPrompt({
+        area: selectedArea,
+        targetDate: dhakaClock.dateStr,
+        cachedPriceSummary: cachedPrice?.summary ?? null,
+      })
+
+      const demoResult = await generateWithFallback({
+        config: routeConfig,
+        systemPrompt: demoSystemPrompt,
+        turns,
+        hasExternalSearchContext: Boolean(cachedPrice?.summary),
+        options: {
+          maxOutputTokens: 480,
+          allowUngroundedFallbackSuffix: false,
+        },
+      })
+
+      return new Response(
+        JSON.stringify({
+          text: demoResult.text,
+          provider: demoResult.provider,
+          model: demoResult.model,
+          demo: true,
+        }),
+        {
+          status: 200,
+          headers: { ...CORS, 'Content-Type': 'application/json' },
+        }
+      )
+    }
+
+    // ─── AUTHENTICATED / SERVICE-ROLE ACTIONS ───
     const authHeader = req.headers.get('Authorization')
     if (!authHeader) {
       return new Response(JSON.stringify({ error: 'Missing Authorization header' }), {
@@ -130,24 +327,23 @@ Deno.serve(async (req) => {
       })
     }
 
-    // Initialize Supabase Client with caller auth JWT
-    const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? ''
-    const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
-    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
-
-    // Detect if caller is using the service role key (e.g. morning-reminder cron) using constant-time check
     const token = authHeader.replace(/^Bearer\s+/i, '')
     const isServiceRole = timingSafeEqual(token, serviceRoleKey)
+
+    if (isServiceRole && action !== 'generate_daily_update') {
+      return new Response(JSON.stringify({ error: 'Service role is restricted to daily updates' }), {
+        status: 403,
+        headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
 
     let user: { id: string } | null = null
 
     if (!isServiceRole) {
-      // Standard user auth flow
       const userClient = createClient(supabaseUrl, supabaseAnonKey, {
         global: { headers: { Authorization: authHeader } },
       })
 
-      // Verify user JWT and retrieve profile
       const {
         data: { user: authUser },
         error: authError,
@@ -160,10 +356,11 @@ Deno.serve(async (req) => {
       }
       user = authUser
 
-      // Apply Rate Limiting per user
       if (!checkEdgeRateLimit(user.id)) {
         return new Response(
-          JSON.stringify({ error: 'Too many requests. Please wait a moment before sending more messages.' }),
+          JSON.stringify({
+            error: 'Too many requests. Please wait a moment before sending more messages.',
+          }),
           {
             status: 429,
             headers: { ...CORS, 'Content-Type': 'application/json', 'Retry-After': '180' },
@@ -172,18 +369,7 @@ Deno.serve(async (req) => {
       }
     }
 
-    // Parse & Validate Request Body
-    let body: RequestBody
-    try {
-      body = await req.json()
-    } catch {
-      return new Response(JSON.stringify({ error: 'Invalid JSON payload' }), {
-        status: 400,
-        headers: { ...CORS, 'Content-Type': 'application/json' },
-      })
-    }
-
-    const { mess_id, message, action = 'chat', date_str, history = [] } = body
+    const { mess_id, message, date_str, history = [] } = body
     if (!mess_id || typeof mess_id !== 'string' || !UUID_REGEX.test(mess_id)) {
       return new Response(JSON.stringify({ error: 'A valid mess_id UUID is required' }), {
         status: 400,
@@ -191,21 +377,20 @@ Deno.serve(async (req) => {
       })
     }
 
-    if (action !== 'chat' && action !== 'generate_daily_update') {
-      return new Response(JSON.stringify({ error: 'Invalid action parameter' }), {
-        status: 400,
-        headers: { ...CORS, 'Content-Type': 'application/json' },
-      })
-    }
-
     if (date_str !== undefined && (typeof date_str !== 'string' || !DATE_REGEX.test(date_str))) {
-      return new Response(JSON.stringify({ error: 'Invalid date_str format (expected YYYY-MM-DD)' }), {
-        status: 400,
-        headers: { ...CORS, 'Content-Type': 'application/json' },
-      })
+      return new Response(
+        JSON.stringify({ error: 'Invalid date_str format (expected YYYY-MM-DD)' }),
+        {
+          status: 400,
+          headers: { ...CORS, 'Content-Type': 'application/json' },
+        }
+      )
     }
 
-    if (action === 'chat' && (!message || typeof message !== 'string' || !message.trim())) {
+    if (
+      (action === 'chat' || action === 'roommate_chat_mention') &&
+      (!message || typeof message !== 'string' || !message.trim())
+    ) {
       return new Response(JSON.stringify({ error: 'Message is required for chat action' }), {
         status: 400,
         headers: { ...CORS, 'Content-Type': 'application/json' },
@@ -219,10 +404,8 @@ Deno.serve(async (req) => {
       })
     }
 
-    // Create Service Role client to bypass RLS and fetch context securely
-    const serviceSupabase = createClient(supabaseUrl, serviceRoleKey)
-
-    // Verify the user is an approved member of this mess for ALL user-triggered actions
+    // Verify approved mess membership
+    let callerMembershipRole = 'member'
     if (!isServiceRole) {
       const { data: membership, error: memberError } = await serviceSupabase
         .from('mess_members')
@@ -241,9 +424,10 @@ Deno.serve(async (req) => {
           }
         )
       }
+      callerMembershipRole = membership.role || 'member'
     }
 
-    // Fetch Mess Location & Info
+    // Fetch Mess Info
     const { data: mess, error: messErr } = await serviceSupabase
       .from('messes')
       .select('name, location, rules_and_info, max_members')
@@ -257,13 +441,277 @@ Deno.serve(async (req) => {
       })
     }
 
-    // Handle Empty Location Guard
+    // ─── VOICE-TO-BAZAAR LOGGER BRANCH ───
+    if (action === 'parse_bazaar_voice') {
+      const transcript = typeof body.transcript === 'string' ? body.transcript.trim() : ''
+      const audioBase64 = typeof body.audio_base64 === 'string' ? body.audio_base64.trim() : ''
+      const audioMime = typeof body.audio_mime_type === 'string' ? body.audio_mime_type.trim() : ''
+      const langHint = typeof body.language_hint === 'string' ? body.language_hint.trim() : 'auto'
+
+      if (!transcript && !audioBase64) {
+        return new Response(
+          JSON.stringify({ error: 'Provide either voice audio or a bazaar text note to parse.' }),
+          {
+            status: 400,
+            headers: { ...CORS, 'Content-Type': 'application/json' },
+          }
+        )
+      }
+
+      if (transcript.length > 1500) {
+        return new Response(JSON.stringify({ error: 'Transcript cannot exceed 1500 characters.' }), {
+          status: 400,
+          headers: { ...CORS, 'Content-Type': 'application/json' },
+        })
+      }
+
+      if (audioBase64) {
+        if (audioBase64.length > 3_200_000) {
+          return new Response(
+            JSON.stringify({ error: 'Audio recording is too large. Keep it under 45 seconds.' }),
+            {
+              status: 400,
+              headers: { ...CORS, 'Content-Type': 'application/json' },
+            }
+          )
+        }
+        if (!isSupportedVoiceMimeType(audioMime)) {
+          return new Response(JSON.stringify({ error: 'Unsupported audio format.' }), {
+            status: 400,
+            headers: { ...CORS, 'Content-Type': 'application/json' },
+          })
+        }
+      }
+
+      const voiceSystemPrompt = buildVoiceBazaarSystemPrompt(langHint)
+      const userPromptText = transcript
+        ? `Parse this bazaar/expense input (language hint: ${langHint}):\n"${transcript}"`
+        : `Listen to this bazaar/expense audio note (language hint: ${langHint}), transcribe it cleanly, and extract the JSON expense.`
+
+      const voiceTurn: ChatMessageTurn = {
+        role: 'user',
+        text: userPromptText,
+        ...(audioBase64
+          ? {
+              inlineMedia: [
+                {
+                  mimeType: audioMime.split(';')[0].trim(),
+                  data: audioBase64,
+                },
+              ],
+            }
+          : {}),
+      }
+
+      let voiceAiRes
+      try {
+        voiceAiRes = await generateWithFallback({
+          config: routeConfig,
+          systemPrompt: voiceSystemPrompt,
+          turns: [voiceTurn],
+          options: {
+            responseMimeType: 'application/json',
+            maxOutputTokens: 700,
+            temperature: 0.1,
+            allowUngroundedFallbackSuffix: false,
+          },
+        })
+      } catch (voiceErr) {
+        // If multimodal audio failed across Gemini keys AND a browser transcript is available, retry text-only
+        if (audioBase64 && transcript && voiceErr instanceof AiRoutingError) {
+          voiceAiRes = await generateWithFallback({
+            config: routeConfig,
+            systemPrompt: voiceSystemPrompt,
+            turns: [{ role: 'user', text: userPromptText }],
+            options: {
+              responseMimeType: 'application/json',
+              maxOutputTokens: 700,
+              temperature: 0.1,
+              allowUngroundedFallbackSuffix: false,
+            },
+          })
+        } else {
+          throw voiceErr
+        }
+      }
+
+      const rawJson = extractJsonFromAiText(voiceAiRes.text)
+      const parsed = sanitizeParsedVoiceBazaar(rawJson, transcript)
+      if (!parsed) {
+        return new Response(
+          JSON.stringify({
+            error: 'Could not extract expense items from that recording. Please try speaking again.',
+          }),
+          {
+            status: 422,
+            headers: { ...CORS, 'Content-Type': 'application/json' },
+          }
+        )
+      }
+
+      return new Response(
+        JSON.stringify({
+          parsed,
+          provider: voiceAiRes.provider,
+          model: voiceAiRes.model,
+        }),
+        {
+          status: 200,
+          headers: { ...CORS, 'Content-Type': 'application/json' },
+        }
+      )
+    }
+
+    // ─── PDF EXECUTIVE SUMMARY BRANCH ───
+    if (action === 'generate_pdf_summary') {
+      const month = typeof body.month === 'string' && MONTH_REGEX.test(body.month) ? body.month : ''
+      if (!month) {
+        return new Response(JSON.stringify({ error: 'Valid month (YYYY-MM) is required.' }), {
+          status: 400,
+          headers: { ...CORS, 'Content-Type': 'application/json' },
+        })
+      }
+
+      const reportId =
+        typeof body.report_id === 'string' && UUID_REGEX.test(body.report_id)
+          ? body.report_id
+          : null
+
+      // Return cached archived AI summary immediately if present (unless force_refresh)
+      let existingArchivedRow: { id: string; summary: Record<string, unknown> } | null = null
+      if (reportId) {
+        const { data: repRow } = await serviceSupabase
+          .from('monthly_reports')
+          .select('id, summary')
+          .eq('id', reportId)
+          .eq('mess_id', mess_id)
+          .maybeSingle()
+
+        if (repRow && repRow.summary && typeof repRow.summary === 'object') {
+          existingArchivedRow = {
+            id: repRow.id,
+            summary: repRow.summary as Record<string, unknown>,
+          }
+          if (!body.force_refresh) {
+            const cachedSummary = normalizePdfAiSummary(existingArchivedRow.summary.aiSummary)
+            if (cachedSummary) {
+              return new Response(
+                JSON.stringify({ summary: cachedSummary, cached: true }),
+                {
+                  status: 200,
+                  headers: { ...CORS, 'Content-Type': 'application/json' },
+                }
+              )
+            }
+          }
+        }
+      }
+
+      const snap = body.snapshot
+      if (!snap || typeof snap !== 'object') {
+        return new Response(JSON.stringify({ error: 'Report snapshot is required.' }), {
+          status: 400,
+          headers: { ...CORS, 'Content-Type': 'application/json' },
+        })
+      }
+
+      // Fetch previous archived month for natural comparison if caller didn't pass one
+      let previousMonthCompare = snap.previousMonth ?? null
+      if (!previousMonthCompare) {
+        const { data: prevReport } = await serviceSupabase
+          .from('monthly_reports')
+          .select('month, summary')
+          .eq('mess_id', mess_id)
+          .lt('month', month)
+          .order('month', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+
+        if (prevReport?.summary && typeof prevReport.summary === 'object') {
+          const ps = prevReport.summary as Record<string, unknown>
+          previousMonthCompare = {
+            month: prevReport.month,
+            totalExpenses: Number(ps.totalExpenses || 0),
+            mealRate: Number(ps.mealRate || 0),
+            totalMeals: Number(ps.totalMeals || 0),
+          }
+        }
+      }
+
+      const pdfPrompt = buildPdfSummaryPrompt({
+        month,
+        messName: mess.name || snap.messName || 'NexMess',
+        totalExpenses: Number(snap.totalExpenses || 0),
+        totalDeposits: Number(snap.totalDeposits || 0),
+        totalFixed: Number(snap.totalFixed || 0),
+        mealRate: Number(snap.mealRate || 0),
+        totalMeals: Number(snap.totalMeals || 0),
+        memberCount: Number(snap.memberCount || 0),
+        settlementCount: Number(snap.settlementCount || 0),
+        topExpenseCategories: Array.isArray(snap.topExpenseCategories)
+          ? snap.topExpenseCategories
+          : [],
+        previousMonth: previousMonthCompare,
+      })
+
+      const pdfAiRes = await generateWithFallback({
+        config: routeConfig,
+        systemPrompt:
+          'You are a concise financial analyst generating clean ASCII executive summaries for NexMess PDF statements.',
+        turns: [{ role: 'user', text: pdfPrompt }],
+        options: {
+          responseMimeType: 'application/json',
+          maxOutputTokens: 450,
+          temperature: 0.2,
+          allowUngroundedFallbackSuffix: false,
+        },
+      })
+
+      const parsedSummary = normalizePdfAiSummary(extractJsonFromAiText(pdfAiRes.text))
+      if (!parsedSummary) {
+        return new Response(
+          JSON.stringify({ error: 'Unable to parse AI PDF summary.' }),
+          {
+            status: 422,
+            headers: { ...CORS, 'Content-Type': 'application/json' },
+          }
+        )
+      }
+
+      // Cache onto archived report row so future PDF downloads are instant
+      if (existingArchivedRow) {
+        await serviceSupabase
+          .from('monthly_reports')
+          .update({
+            summary: {
+              ...existingArchivedRow.summary,
+              aiSummary: parsedSummary,
+            },
+          })
+          .eq('id', existingArchivedRow.id)
+          .eq('mess_id', mess_id)
+      }
+
+      return new Response(
+        JSON.stringify({
+          summary: parsedSummary,
+          cached: false,
+          provider: pdfAiRes.provider,
+          model: pdfAiRes.model,
+        }),
+        {
+          status: 200,
+          headers: { ...CORS, 'Content-Type': 'application/json' },
+        }
+      )
+    }
+
+    // ─── CHAT / DAILY UPDATE / ROOMMATE @AI MENTION BRANCHES ───
     const location = mess.location?.trim() || ''
-    if (!location) {
+    if (!location && (action === 'chat' || action === 'generate_daily_update')) {
       const warningText = `Hello! I noticed that the **Mess Location** is not set yet. 
 Please ask your Mess Manager to configure the location in **Settings > Mess Details** so I can retrieve live local grocery prices and give tailored market reports for your area.`
 
-      // Save empty location warning message to chat table for daily updates
       if (action === 'generate_daily_update') {
         await serviceSupabase.from('market_chat_messages').insert({
           mess_id,
@@ -279,25 +727,19 @@ Please ask your Mess Manager to configure the location in **Settings > Mess Deta
       })
     }
 
-    // Fetch context data (Meals count, expenses context, schedules)
-    // Default to BST (UTC+6) if no date_str is provided by client
-    let fallbackDateStr = date_str
-    if (!fallbackDateStr) {
-      const now = new Date()
-      const bstOffset = 6 * 60 * 60 * 1000
-      const bstDate = new Date(now.getTime() + bstOffset)
-      fallbackDateStr = bstDate.toISOString().split('T')[0]
-    }
-    const targetDate = fallbackDateStr
+    const effectiveLocation = location || 'Dhaka, Bangladesh'
+    const targetDate = date_str || dhakaClock.dateStr
+    const tomorrowDate = addDaysIso(targetDate, 1)
     const readableDate = formatReadableDate(targetDate)
     const currentMonth = targetDate.substring(0, 7)
     const { monthStart, monthEnd } = getMonthBounds(currentMonth)
 
     const [yr, mo, dy] = targetDate.split('-').map(Number)
     const utcDate = new Date(Date.UTC(yr, mo - 1, dy))
-    const mappedDow = (utcDate.getUTCDay() + 1) % 7 // JS: 0=Sun -> 0=Sat, 1=Sun...
+    const mappedDow = (utcDate.getUTCDay() + 1) % 7 // 0=Sat ... 6=Fri
 
-    // Fetch Today's Meals + Current Month Snapshot + Weekly Routine + Schedules
+    const needsInteractiveContext = action === 'chat' || action === 'roommate_chat_mention'
+
     const [
       { data: monthMealsData },
       { data: monthExpensesData },
@@ -334,7 +776,7 @@ Please ask your Mess Manager to configure the location in **Settings > Mess Deta
         .gte('assigned_date', targetDate)
         .order('assigned_date', { ascending: true })
         .limit(10),
-      action === 'chat'
+      needsInteractiveContext
         ? serviceSupabase
             .from('mess_members')
             .select('user_id, role, status, profiles(username)')
@@ -345,7 +787,7 @@ Please ask your Mess Manager to configure the location in **Settings > Mess Deta
             .select('user_id, role, status')
             .eq('mess_id', mess_id)
             .eq('status', 'approved'),
-      action === 'chat'
+      needsInteractiveContext
         ? serviceSupabase
             .from('deposits')
             .select('user_id, amount, verified, date')
@@ -353,14 +795,14 @@ Please ask your Mess Manager to configure the location in **Settings > Mess Deta
             .gte('date', monthStart)
             .lte('date', monthEnd)
         : Promise.resolve({ data: [] }),
-      action === 'chat'
+      needsInteractiveContext
         ? serviceSupabase
             .from('fixed_costs')
             .select('category, label, amount, is_paid')
             .eq('mess_id', mess_id)
             .eq('month', currentMonth)
         : Promise.resolve({ data: [] }),
-      action === 'chat'
+      needsInteractiveContext
         ? serviceSupabase
             .from('notices')
             .select('message, created_at')
@@ -369,14 +811,14 @@ Please ask your Mess Manager to configure the location in **Settings > Mess Deta
             .order('created_at', { ascending: false })
             .limit(5)
         : Promise.resolve({ data: [] }),
-      action === 'chat'
+      needsInteractiveContext
         ? serviceSupabase
             .from('emergency_contacts')
             .select('name, phone')
             .eq('mess_id', mess_id)
             .limit(5)
         : Promise.resolve({ data: [] }),
-      action === 'chat'
+      needsInteractiveContext
         ? serviceSupabase
             .from('monthly_reports')
             .select('month, summary')
@@ -430,7 +872,7 @@ Please ask your Mess Manager to configure the location in **Settings > Mess Deta
 
     const scheduleList =
       schedules
-        .slice(0, action === 'chat' ? 10 : 5)
+        .slice(0, needsInteractiveContext ? 10 : 5)
         .map((s: any) => `${s.assigned_date}: ${s.profiles?.username || 'Unassigned'}`)
         .join('\n') || 'No upcoming duties scheduled.'
 
@@ -443,9 +885,8 @@ Please ask your Mess Manager to configure the location in **Settings > Mess Deta
         )
         .join('\n') || 'No recent expenses logged this month.'
 
-    // Build extended member read-only context for interactive chat
     let memberReadOnlySection = ''
-    if (action === 'chat') {
+    if (needsInteractiveContext) {
       const currentMonthSnapshot = compileMonthSnapshotText({
         month: currentMonth,
         members: membersList,
@@ -469,7 +910,6 @@ Please ask your Mess Manager to configure the location in **Settings > Mess Deta
           ? archivedReports.map((r) => formatArchivedReportSummary(r, askingUserId)).join('\n')
           : 'No archived monthly reports yet.'
 
-      // Check if caller asked about any specific historical month (e.g., "june mase amr meal koyta hoysilo?")
       const recentUserHistory = Array.isArray(history)
         ? history
             .filter((h) => h && !h.is_ai && typeof h.text === 'string')
@@ -487,7 +927,11 @@ Please ask your Mess Manager to configure the location in **Settings > Mess Deta
         const fetchedHist = await Promise.all(
           requestedMonths.map(async (histMonth) => {
             const archived = archivedMap.get(histMonth)
-            if (archived?.summary && Array.isArray(archived.summary.balances) && archived.summary.balances.length > 0) {
+            if (
+              archived?.summary &&
+              Array.isArray(archived.summary.balances) &&
+              archived.summary.balances.length > 0
+            ) {
               const s = archived.summary
               const balLines = s.balances.map((b) => {
                 const youTag = b.user_id && b.user_id === askingUserId ? ' [YOU]' : ''
@@ -585,6 +1029,10 @@ ${noticesText}
 `
     }
 
+    const isActionCommand = action === 'chat' && detectActionIntent(message)
+    const searchQueryMessage =
+      action === 'roommate_chat_mention' ? stripRoommateAiMention(message || '') : message
+
     const searchConfig = buildSearchConfigFromEnv((name) => Deno.env.get(name))
     const searchCacheStore: SearchCacheStore = {
       get: async (cacheKey) => {
@@ -620,15 +1068,23 @@ ${noticesText}
       },
     }
 
-    const requiresMarketSearch = needsMarketSearch(action, message)
-    const searchResult = await searchMarketPrices({
-      config: searchConfig,
-      action,
-      location,
-      targetDate,
-      message,
-      cacheStore: searchCacheStore,
-    })
+    const requiresMarketSearch =
+      !isActionCommand &&
+      needsMarketSearch(
+        action === 'generate_daily_update' ? 'generate_daily_update' : 'chat',
+        searchQueryMessage
+      )
+
+    const searchResult = requiresMarketSearch
+      ? await searchMarketPrices({
+          config: searchConfig,
+          action: action === 'generate_daily_update' ? 'generate_daily_update' : 'chat',
+          location: effectiveLocation,
+          targetDate,
+          message: searchQueryMessage,
+          cacheStore: searchCacheStore,
+        })
+      : { ok: false as const, skipped: true, attempts: [] }
 
     if (!searchResult.ok && !searchResult.skipped && searchResult.attempts.length > 0) {
       console.warn(
@@ -638,12 +1094,30 @@ ${noticesText}
     }
 
     const liveSearchSection = searchResult.ok
-      ? `\n🌐 LIVE WEB MARKET PRICES (${searchResult.provider.toUpperCase()}${searchResult.cached ? ' cached' : ''} for "${location}" on ${targetDate}):\n${searchResult.context}\n`
+      ? `\n🌐 LIVE WEB MARKET PRICES (${searchResult.provider.toUpperCase()}${searchResult.cached ? ' cached' : ''} for "${effectiveLocation}" on ${targetDate}):\n${searchResult.context}\n`
       : ''
 
-    // Construct Context details for AI System prompt
+    const roommateAddon =
+      action === 'roommate_chat_mention'
+        ? buildRoommateChatSystemAddon({
+            callerUsername: callerInfo?.username || 'Member',
+            recentMessages: Array.isArray(body.recent_messages) ? body.recent_messages : [],
+          })
+        : ''
+
+    const actionAddon = isActionCommand
+      ? buildActionPlannerInstructions({
+          targetDate,
+          tomorrowDate,
+          dhakaHour: dhakaClock.hour,
+          callerUsername: callerInfo?.username || 'Member',
+          callerRole: callerMembershipRole,
+          approvedMembers,
+        })
+      : ''
+
     const messContextPrompt = `
-You are "NexMessAI" — the smart bazaar and read-only mess assistant for mess "${mess.name}" at "${location}".
+You are "NexMessAI" — the smart bazaar and mess assistant for mess "${mess.name}" at "${effectiveLocation}".
 Today's Date: ${readableDate} (${targetDate}) | Active Members: ${totalMembers || '?'} | Monthly Spend So Far: ${monthlyTotal}
 
 📋 TODAY'S MENU: ${routineText}
@@ -656,6 +1130,8 @@ ${scheduleList}
 ${expensesList}
 ${memberReadOnlySection}
 ${liveSearchSection}
+${roommateAddon}
+${actionAddon}
 ═══ RESPONSE STYLE RULES (CRITICAL) ═══
 • Be SHORT & PUNCHY. Members should read your answer in under 30 seconds.
 • Use tables for prices (| Item | Price | Qty | Cost |). Never write prices as paragraphs.
@@ -665,32 +1141,33 @@ ${liveSearchSection}
 • End with a one-line "💡 Tip:" when useful.
 
 ═══ OPERATIONAL RULES ═══
-1. READ-ONLY assistant. You have member-level read-only access to the mess data above, and NEVER modify records. Guide members to the right app page if they need edits.
-2. Answer mess questions (meals, personal meal counts, deposits, fixed costs, meal rate, balances, routines, bazaar duties, notices, rules, past months) using ONLY the exact numbers from the Mess Snapshot above. If a month shows 0 records, state that clearly without guessing.
-3. ${
-      searchResult.ok
-        ? `Prioritize LIVE WEB MARKET PRICES above and recent mess expenses for "${location}". Whenever you cite market prices, news, or reports from LIVE WEB MARKET PRICES, add a short **🔗 Sources:** section with clickable Markdown links \`[Title](url)\` using ONLY exact URLs from LIVE WEB MARKET PRICES above (never invent URLs).`
-        : `Use live search grounding if available, otherwise combine recent mess expenses with typical local market prices at "${location}".`
+1. ${
+      isActionCommand
+        ? 'You can PROPOSE actions in JSON for the user to confirm before saving. Never claim an edit is already saved until the user taps Confirm.'
+        : 'Answer mess questions (meals, personal meal counts, deposits, fixed costs, meal rate, balances, routines, bazaar duties, notices, rules, past months) using ONLY the exact numbers from the Mess Snapshot above. If a month shows 0 records, state that clearly without guessing.'
     }
-4. Always state the date (**${readableDate}**) clearly on daily price updates or daily briefings.
-5. If anyone asks who developed, created, built, or maintains this website/platform (NexMess or NexMessAI), share the exact Platform Developer details above (Full Name: K.M. Siam, Bio: Student of Computer Science and Engineering at Southeast University, Contact Email: k.m.siam2019@gmail.com, clickable [GitHub](https://github.com/KMSiam), and clickable [LinkedIn](https://www.linkedin.com/in/km-siam)).
-6. Currency: Use local format (e.g., ৳ for Bangladesh, ₹ for India, $ for US).
-7. Quantity estimation guide: ~100g rice/person, ~120-150g protein/person, ~80g vegetables/person, ~15ml oil/person.
-8. For shopping lists, prioritize today's menu ingredients (Lunch: "${todayLunch || 'TBD'}", Dinner: "${todayDinner || 'TBD'}") for ${activeLunchCount} lunch + ${activeDinnerCount} dinner pax.
-9. If monthly spending looks high, add a brief ⚠️ budget warning.
+2. ${
+      searchResult.ok
+        ? `Prioritize LIVE WEB MARKET PRICES above and recent mess expenses for "${effectiveLocation}". Whenever you cite market prices, news, or reports from LIVE WEB MARKET PRICES, add a short **🔗 Sources:** section with clickable Markdown links \`[Title](url)\` using ONLY exact URLs from LIVE WEB MARKET PRICES above (never invent URLs).`
+        : `Use live search grounding if available, otherwise combine recent mess expenses with typical local market prices at "${effectiveLocation}".`
+    }
+3. Always state the date (**${readableDate}**) clearly on daily price updates or daily briefings.
+4. If anyone asks who developed, created, built, or maintains this website/platform (NexMess or NexMessAI), share the exact Platform Developer details above (Full Name: K.M. Siam, Bio: Student of Computer Science and Engineering at Southeast University, Contact Email: k.m.siam2019@gmail.com, clickable [GitHub](https://github.com/KMSiam), and clickable [LinkedIn](https://www.linkedin.com/in/km-siam)).
+5. Currency: Use local format (e.g., ৳ for Bangladesh, ₹ for India, $ for US).
+6. Quantity estimation guide: ~100g rice/person, ~120-150g protein/person, ~80g vegetables/person, ~15ml oil/person.
+7. For shopping lists, prioritize today's menu ingredients (Lunch: "${todayLunch || 'TBD'}", Dinner: "${todayDinner || 'TBD'}") for ${activeLunchCount} lunch + ${activeDinnerCount} dinner pax.
+8. If monthly spending looks high, add a brief ⚠️ budget warning.
 `
 
-    // Construct normalized conversation turns for multi-provider routing
     const turns: ChatMessageTurn[] = []
 
     if (action === 'generate_daily_update') {
-      // Prompt for daily update — short, structured bulletin with explicit date and sources
       turns.push({
         role: 'user',
-        text: `Daily bazaar briefing for ${location} on ${readableDate} (${targetDate}). Keep it SHORT (under 220 words).
+        text: `Daily bazaar briefing for ${effectiveLocation} on ${readableDate} (${targetDate}). Keep it SHORT (under 220 words).
 
 Format cleanly like this:
-📅 **Daily Bazaar Update — ${readableDate}** (${location})
+📅 **Daily Bazaar Update — ${readableDate}** (${effectiveLocation})
 🍳 **Today's Menu** — one line for lunch & dinner
 📊 **Price Check** — table of key ingredients for today's recipes + staples (rice, oil, onion). Use | Item | ৳/kg | columns.
 🛒 **Shopping List** — quantities needed for ${activeLunchCount} lunch + ${activeDinnerCount} dinner pax, with estimated total cost.
@@ -700,7 +1177,6 @@ ${searchResult.ok ? '🔗 **Sources** — clickable Markdown links `[Title](url)
 No intros, no filler. Straight to the data.`,
       })
     } else {
-      // Standard chat: validate/cap history and append current message
       const safeHistory = Array.isArray(history) ? history.slice(-20) : []
       safeHistory.forEach((h) => {
         if (h && typeof h.text === 'string' && h.text.trim()) {
@@ -713,7 +1189,10 @@ No intros, no filler. Straight to the data.`,
 
       turns.push({
         role: 'user',
-        text: message || '',
+        text:
+          action === 'roommate_chat_mention'
+            ? searchQueryMessage || message || ''
+            : message || '',
       })
     }
 
@@ -722,12 +1201,24 @@ No intros, no filler. Straight to the data.`,
       systemPrompt: messContextPrompt,
       turns,
       hasExternalSearchContext: searchResult.ok,
+      options: isActionCommand
+        ? {
+            responseMimeType: 'application/json',
+            temperature: 0.2,
+            allowUngroundedFallbackSuffix: false,
+          }
+        : action === 'roommate_chat_mention'
+          ? {
+              maxOutputTokens: 520,
+            }
+          : undefined,
     })
 
     if (aiResult.rerouted) {
       console.warn(
         '[market-assistant] AI request rerouted:',
         JSON.stringify({
+          action,
           provider: aiResult.provider,
           model: aiResult.model,
           grounded: aiResult.grounded,
@@ -738,6 +1229,27 @@ No intros, no filler. Straight to the data.`,
     }
 
     let responseText = aiResult.text
+    let proposedActions: ProposedAiAction[] = []
+
+    if (isActionCommand) {
+      const parsedPlan = extractJsonFromAiText<{ replyText?: string; actions?: unknown[] }>(
+        aiResult.text
+      )
+      if (parsedPlan && typeof parsedPlan.replyText === 'string' && parsedPlan.replyText.trim()) {
+        responseText = parsedPlan.replyText.trim()
+        if (askingUserId) {
+          proposedActions = validateAndBuildProposedActions({
+            rawActions: parsedPlan.actions,
+            askingUserId,
+            callerUsername: callerInfo?.username || 'Member',
+            callerRole: callerMembershipRole,
+            approvedMembers,
+            targetDate,
+            dhakaHour: dhakaClock.hour,
+          })
+        }
+      }
+    }
 
     if (requiresMarketSearch && !searchResult.ok && !aiResult.grounded) {
       if (
@@ -749,7 +1261,33 @@ No intros, no filler. Straight to the data.`,
       }
     }
 
-    // Insert user question and AI response into database (shared chat logs)
+    if (action === 'roommate_chat_mention') {
+      const { data: savedMessage } = await serviceSupabase
+        .from('chat_messages')
+        .insert({
+          mess_id,
+          sender_id: null,
+          text: responseText.slice(0, 2000),
+          message_type: 'system',
+        })
+        .select('*')
+        .single()
+
+      return new Response(
+        JSON.stringify({
+          text: responseText,
+          savedMessage: savedMessage ?? null,
+          provider: aiResult.provider,
+          model: aiResult.model,
+          grounded: aiResult.grounded || searchResult.ok,
+        }),
+        {
+          status: 200,
+          headers: { ...CORS, 'Content-Type': 'application/json' },
+        }
+      )
+    }
+
     if (action === 'generate_daily_update') {
       await serviceSupabase.from('market_chat_messages').insert({
         mess_id,
@@ -757,18 +1295,18 @@ No intros, no filler. Straight to the data.`,
         is_ai: true,
         is_daily_update: true,
       })
-    } else {
-      // For chat action: only save AI message (user message was inserted by client)
-      if (message) {
-        await serviceSupabase.from('market_chat_messages').insert(
-          { mess_id, text: responseText, is_ai: true }
-        )
-      }
+    } else if (message) {
+      await serviceSupabase.from('market_chat_messages').insert({
+        mess_id,
+        text: responseText,
+        is_ai: true,
+      })
     }
 
     return new Response(
       JSON.stringify({
         text: responseText,
+        proposed_actions: proposedActions,
         provider: aiResult.provider,
         model: aiResult.model,
         grounded: aiResult.grounded || searchResult.ok,
@@ -796,7 +1334,9 @@ No intros, no filler. Straight to the data.`,
 
     console.error('[market-assistant] Internal Error:', err)
     return new Response(
-      JSON.stringify({ error: 'Failed to process market assistant request. Please try again later.' }),
+      JSON.stringify({
+        error: 'Failed to process market assistant request. Please try again later.',
+      }),
       {
         status: 500,
         headers: { ...CORS, 'Content-Type': 'application/json' },

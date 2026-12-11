@@ -253,6 +253,24 @@
       "empty": "No expenses recorded this month",
       "emptyDesc": "Click the button above to log a new expense."
     },
+    "voice": {
+      "quickBtn": "Voice Log",
+      "bannerPrompt": "Speak or paste bazaar list with AI",
+      "title": "Voice-to-Bazaar Logger",
+      "hint": "Speak naturally in English, Bangla, or Banglish (e.g. \"chicken 2 kg 440 taka, onion 110\").",
+      "startBtn": "Tap & Speak Bazaar",
+      "stopBtn": "Stop & Parse",
+      "parsing": "Parsing items...",
+      "textPlaceholder": "Or type/paste Banglish note: murgi 2kg 440, alu 80...",
+      "parseTextBtn": "Parse",
+      "autoFilled": "AI parsed & filled fields below",
+      "parsedSuccess": "Auto-filled {{amount}} from your bazaar note!",
+      "parsedLowConfidence": "Parsed description — please verify the amount below.",
+      "parseError": "Could not parse bazaar note. Please try again.",
+      "micUnsupported": "Microphone recording isn't supported here — type your Banglish note below.",
+      "micDenied": "Microphone access denied. You can still type/paste your bazaar note below.",
+      "tooShort": "Recording was too short. Please speak for at least 1 second."
+    },
     "depositModal": {
       "recordTitle": "Record Deposit",
       "memberLabel": "Member",
@@ -407,7 +425,13 @@
       "archivedNote": "Older messages are archived and cannot be accessed to optimize performance.",
       "dailyReport": "Daily Report",
       "searching": "Searching prices...",
-      "analyzing": "Analyzing live market data"
+      "analyzing": "Analyzing live market data",
+      "actions": {
+        "confirmApply": "Confirm & Apply",
+        "dismiss": "Dismiss",
+        "applied": "Applied",
+        "tryCommand": "Try Action Co-Pilot"
+      }
     }
   },
   "chat": {
@@ -422,7 +446,10 @@
     "loadingOlder": "Loading older messages...",
     "beginningOfChat": "Beginning of conversation",
     "loadError": "Failed to load messages",
-    "sendError": "Failed to send message"
+    "sendError": "Failed to send message",
+    "tagAiTooltip": "Tag @ai for instant mess answers",
+    "aiThinking": "NexMessAI is thinking...",
+    "aiError": "NexMessAI could not reply right now"
   },
   "notifications": {
     "title": "Notifications",

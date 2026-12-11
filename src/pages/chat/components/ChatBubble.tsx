@@ -1,8 +1,9 @@
 import { memo, useState } from 'react'
-import { Smile } from 'lucide-react'
+import { Smile, Sparkles } from 'lucide-react'
 import { getInitials, isSafeHttpUrl, formatNumber, formatLocalizedDate } from '../../../lib/utils'
+import MarkdownRenderer from '../../../components/MarkdownRenderer'
 import type { ChatMessage } from '../../../types/database'
-import type { ChatReaction } from '../chatUtils'
+import { isAiChatMessage, type ChatReaction } from '../chatUtils'
 
 interface ChatBubbleProps {
   msg: ChatMessage
@@ -27,6 +28,7 @@ function ChatBubble({
 }: ChatBubbleProps) {
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
   const sender = (msg as any).profiles
+  const isAi = isAiChatMessage(msg)
 
   // Group reactions by emoji
   const reactionsByEmoji = reactions.reduce<
@@ -56,8 +58,16 @@ function ChatBubble({
   return (
     <div className={`group/bubble relative flex gap-2 ${isOwn ? 'justify-end' : 'justify-start'}`}>
       {!isOwn && (
-        <div className="nex-avatar-muted flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full text-[10px] font-semibold text-white sm:h-8 sm:w-8 sm:text-xs">
-          {sender?.avatar_url && isSafeHttpUrl(sender.avatar_url) ? (
+        <div
+          className={`flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full text-[10px] font-semibold text-white sm:h-8 sm:w-8 sm:text-xs ${
+            isAi
+              ? 'bg-gradient-to-br from-[#2F4B39] via-[#3A5643] to-emerald-600 shadow-xs'
+              : 'nex-avatar-muted'
+          }`}
+        >
+          {isAi ? (
+            <Sparkles className="h-3.5 w-3.5" />
+          ) : sender?.avatar_url && isSafeHttpUrl(sender.avatar_url) ? (
             <img src={sender.avatar_url} alt="" className="h-full w-full object-cover" />
           ) : (
             getInitials(sender?.username || '?')
@@ -65,15 +75,30 @@ function ChatBubble({
         </div>
       )}
 
-      <div className={`relative max-w-[80%] sm:max-w-[70%] ${isOwn ? 'order-1' : ''}`}>
-        {!isOwn && <p className="text-nex-muted mb-0.5 ml-1 text-xs">{sender?.username}</p>}
+      <div
+        className={`relative ${isAi ? 'max-w-[90%] sm:max-w-[78%]' : 'max-w-[80%] sm:max-w-[70%]'} ${isOwn ? 'order-1' : ''}`}
+      >
+        {!isOwn && (
+          <div className="mb-0.5 ml-1 flex items-center gap-1.5">
+            <p className="text-nex-muted text-xs font-medium">
+              {isAi ? 'NexMessAI' : sender?.username}
+            </p>
+            {isAi && (
+              <span className="bg-nex-primary-light text-nex-primary rounded-full px-1.5 py-0.2 text-[9px] font-bold dark:text-emerald-400">
+                AI
+              </span>
+            )}
+          </div>
+        )}
 
         <div className="relative">
           <div
-            className={`rounded-2xl px-3 py-2 text-sm break-words whitespace-pre-wrap ${
+            className={`rounded-2xl px-3 py-2 text-sm break-words ${
               isOwn
-                ? 'bg-nex-primary rounded-br-sm text-white'
-                : 'bg-nex-elevated text-nex-text border-nex-border/50 rounded-bl-sm border'
+                ? 'bg-nex-primary rounded-br-sm whitespace-pre-wrap text-white'
+                : isAi
+                  ? 'bg-nex-surface border-nex-border border-l-nex-primary rounded-bl-sm border border-l-4 shadow-xs'
+                  : 'bg-nex-elevated text-nex-text border-nex-border/50 rounded-bl-sm border whitespace-pre-wrap'
             }`}
           >
             {msg.message_type === 'image' && isSafeHttpUrl(msg.text) ? (
@@ -91,6 +116,8 @@ function ChatBubble({
                   className="h-auto w-full object-cover transition-transform duration-200 hover:scale-102"
                 />
               </a>
+            ) : isAi ? (
+              <MarkdownRenderer text={msg.text} />
             ) : (
               msg.text
             )}

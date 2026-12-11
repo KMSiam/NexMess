@@ -11,6 +11,7 @@ export type {
   ReportMealRow,
   ReportDepositRow,
   ReportData,
+  PdfAiSummary,
 } from './reportSettlements'
 export { computeSettlements } from './reportSettlements'
 
@@ -476,6 +477,96 @@ export function buildReportPdf(
   })
 
   let currentY = stripY + stripH + 8.5
+
+  // ── EXECUTIVE SUMMARY CARD (AI OR DETERMINISTIC HIGHLIGHTS) ────────────────
+  if (data.aiExecutiveSummary && data.aiExecutiveSummary.headline) {
+    const cleanSummaryText = (txt: string) =>
+      sanitizePdfText(txt)
+        .replace(/[^\x20-\x7E]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+
+    const headlineText = cleanSummaryText(data.aiExecutiveSummary.headline)
+    const bulletItems = (data.aiExecutiveSummary.bullets || [])
+      .map(cleanSummaryText)
+      .filter(Boolean)
+      .slice(0, 3)
+    const recText = cleanSummaryText(data.aiExecutiveSummary.recommendation || '')
+
+    const innerWidth = contentWidth - 10
+    doc.setFontSize(8.5)
+    doc.setFont('helvetica', 'bold')
+    const wrappedHeadline = doc.splitTextToSize(headlineText, innerWidth) as string[]
+
+    doc.setFontSize(7.6)
+    doc.setFont('helvetica', 'normal')
+    const wrappedBullets = bulletItems.map(
+      (b) => doc.splitTextToSize(`- ${b}`, innerWidth - 2) as string[],
+    )
+    const wrappedRec = recText
+      ? (doc.splitTextToSize(`Recommendation: ${recText}`, innerWidth) as string[])
+      : []
+
+    const headlineH = wrappedHeadline.length * 4
+    const bulletsH = wrappedBullets.reduce((sum, lines) => sum + lines.length * 3.6 + 0.8, 0)
+    const recH = wrappedRec.length > 0 ? wrappedRec.length * 3.6 + 2.5 : 0
+    const boxH = 12 + headlineH + bulletsH + recH
+
+    currentY = ensureSpace(currentY, boxH + 10)
+
+    // Cream card with crisp Sage left accent strip
+    doc.setFillColor(...CREAM_BG)
+    doc.setDrawColor(...BORDER)
+    doc.setLineWidth(0.25)
+    doc.roundedRect(MARGIN_X, currentY, contentWidth, boxH, 2.2, 2.2, 'FD')
+
+    doc.setFillColor(...SAGE_PRIMARY)
+    doc.roundedRect(MARGIN_X, currentY, 1.8, boxH, 0.9, 0.9, 'F')
+
+    const boxTitle =
+      data.aiExecutiveSummary.source === 'ai'
+        ? 'AI EXECUTIVE SUMMARY'
+        : 'EXECUTIVE FINANCIAL HIGHLIGHTS'
+    const badgeLabel = data.aiExecutiveSummary.source === 'ai' ? 'NexMessAI' : 'Auto Insights'
+
+    doc.setFontSize(7.2)
+    doc.setFont('helvetica', 'bold')
+    doc.setTextColor(...SAGE_DARK)
+    doc.text(boxTitle, MARGIN_X + 5, currentY + 5.2)
+
+    doc.setFontSize(6.8)
+    doc.setFont('helvetica', 'bold')
+    doc.setTextColor(...MUTED)
+    doc.text(badgeLabel, MARGIN_X + contentWidth - 4, currentY + 5.2, { align: 'right' })
+
+    let textY = currentY + 10
+    doc.setFontSize(8.5)
+    doc.setFont('helvetica', 'bold')
+    doc.setTextColor(...CHARCOAL)
+    doc.text(wrappedHeadline, MARGIN_X + 5, textY)
+    textY += headlineH + 0.8
+
+    doc.setFontSize(7.6)
+    doc.setFont('helvetica', 'normal')
+    doc.setTextColor(...CHARCOAL)
+    for (const lines of wrappedBullets) {
+      doc.text(lines, MARGIN_X + 6, textY)
+      textY += lines.length * 3.6 + 0.8
+    }
+
+    if (wrappedRec.length > 0) {
+      doc.setDrawColor(...BORDER)
+      doc.setLineWidth(0.18)
+      doc.line(MARGIN_X + 5, textY - 0.5, MARGIN_X + contentWidth - 5, textY - 0.5)
+      textY += 2.6
+      doc.setFontSize(7.5)
+      doc.setFont('helvetica', 'bold')
+      doc.setTextColor(...SAGE_DARK)
+      doc.text(wrappedRec, MARGIN_X + 5, textY)
+    }
+
+    currentY += boxH + 7
+  }
 
   // ── 1. MEMBER FINANCIAL BREAKDOWNS ─────────────────────────────────────────
   currentY = addSectionTitle(

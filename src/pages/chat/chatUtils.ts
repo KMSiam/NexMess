@@ -4,6 +4,17 @@ export const CHAT_PAGE_SIZE = 15
 export const CHAT_SCROLL_TOP_THRESHOLD = 120
 export const CHAT_SCROLL_BOTTOM_THRESHOLD = 120
 
+const ROOMMATE_AI_MENTION_REGEX = /(?:^|\s)@(?:ai|nexmess)\b/i
+
+export function detectRoommateAiMention(text?: string | null): boolean {
+  if (!text || typeof text !== 'string') return false
+  return ROOMMATE_AI_MENTION_REGEX.test(text)
+}
+
+export function isAiChatMessage(msg: Pick<ChatMessage, 'sender_id' | 'message_type'>): boolean {
+  return msg.sender_id === null && msg.message_type === 'system'
+}
+
 export interface ChatReaction {
   id: string
   message_id: string

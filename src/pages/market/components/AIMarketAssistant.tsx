@@ -25,12 +25,24 @@ import {
   ShieldAlert,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { format } from 'date-fns'
 import { usePageTitle } from '../../../hooks/usePageTitle'
 import { createRealtimeChannelName } from '../../../hooks/useRealtimeTable'
 import MarkdownRenderer from '../../../components/MarkdownRenderer'
 import { sanitizeAppError } from '../../../lib/errorHandler'
-import { formatLocalizedDate, getInitials, isSafeHttpUrl } from '../../../lib/utils'
+import {
+  dhakaToday,
+  formatLocalizedDate,
+  getInitials,
+  isApprovedManager,
+  isSafeHttpUrl,
+} from '../../../lib/utils'
+import {
+  callMarketAssistant,
+  type MarketAssistantChatResponse,
+  type ProposedAiAction,
+} from '../../../lib/aiAssistant'
+import { executeProposedAiAction } from '../../../lib/executeAiAction'
+import AiActionCards from './AiActionCards'
 
 interface Message {
   id: string
@@ -50,13 +62,21 @@ export default function AIMarketAssistant() {
   const isBangla = (i18n.language || 'en').startsWith('bn')
   usePageTitle(t('nav.nexmessAi'))
   const { session, user, profile } = useAuthStore()
-  const { currentMess } = useMessStore()
+  const { currentMess, members } = useMessStore()
 
   const [messages, setMessages] = useState<Message[]>([])
   const [inputText, setInputText] = useState('')
   const [loading, setLoading] = useState(false)
   const [showMobileInfo, setShowMobileInfo] = useState(false)
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [actionPlansByText, setActionPlansByText] = useState<Record<string, ProposedAiAction[]>>({})
+  const [appliedActionIds, setAppliedActionIds] = useState<Record<string, boolean>>({})
+  const [dismissedActionIds, setDismissedActionIds] = useState<Record<string, boolean>>({})
+
+  const isManager = isApprovedManager(members, user?.id)
+  const approvedMemberIds = members
+    .filter((m) => m.status === 'approved')
+    .map((m) => m.user_id)
 
   const chatContainerRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -158,27 +178,40 @@ export default function AIMarketAssistant() {
       })
       if (insertErr) throw insertErr
 
-      const functionUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/market-assistant`
-      const response = await fetch(functionUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${session.access_token}`,
-          apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
-        },
-        body: JSON.stringify({
+      const res = await callMarketAssistant<MarketAssistantChatResponse>(
+        {
           mess_id: currentMess.id,
           message: userMessageText,
           action: 'chat',
           history: chatHistory,
-          date_str: format(new Date(), 'yyyy-MM-dd'),
-        }),
-      })
+          date_str: dhakaToday(),
+        },
+        session.access_token
+      )
 
-      if (!response.ok) {
-        const errData = (await response.json().catch(() => null)) as { error?: string } | null
-        throw new Error(errData?.error || 'Failed to get response from assistant.')
+      if (res.proposed_actions && res.proposed_actions.length > 0 && res.text) {
+        setActionPlansByText((prev) => ({
+          ...prev,
+          [res.text]: res.proposed_actions!,
+        }))
       }
+
+      if (res.text) {
+        const tempAiId = `temp-ai-${crypto.randomUUID()}`
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: tempAiId,
+            text: res.text,
+            is_ai: true,
+            is_daily_update: false,
+            created_at: new Date().toISOString(),
+            sender_id: null,
+          },
+        ])
+      }
+
+      void fetchMessages()
     } catch (error: unknown) {
       toast.error(sanitizeAppError(error, 'Error communicating with AI assistant.'))
       console.error(error)
@@ -186,6 +219,34 @@ export default function AIMarketAssistant() {
     } finally {
       setLoading(false)
     }
+  }
+
+  const handleConfirmAction = async (action: ProposedAiAction) => {
+    if (!currentMess?.id || !user?.id) return
+    const res = await executeProposedAiAction(action, {
+      messId: currentMess.id,
+      messName: currentMess.name,
+      currentUserId: user.id,
+      currentUsername: profile?.username || 'Member',
+      isManager,
+      approvedMemberIds,
+    })
+
+    if (res.ok) {
+      setAppliedActionIds((prev) => ({ ...prev, [action.id]: true }))
+      toast.success(res.message)
+    } else {
+      toast.error(res.error)
+    }
+  }
+
+  const handleDismissAction = (actionId: string) => {
+    setDismissedActionIds((prev) => ({ ...prev, [actionId]: true }))
+  }
+
+  const handlePrefillCommand = (cmd: string) => {
+    setInputText(cmd)
+    textareaRef.current?.focus()
   }
 
   const handleCopy = async (id: string, text: string) => {
@@ -245,11 +306,23 @@ export default function AIMarketAssistant() {
         'এলাকাভিত্তিক বাজার দর ও রেফারেন্স',
         'পরিমাণসহ বাজারের ফর্দ',
         'মেসের মিল, বাজেট ও রুটিন তথ্য',
+        'স্মার্ট কমান্ডে মিল ও খরচ আপডেট',
       ]
     : [
         'Live local prices with sources',
         'Shopping lists with quantities',
         'Mess meals, budget & routine Q&A',
+        'Natural-language meal & expense actions',
+      ]
+
+  const commandExamples = isBangla
+    ? [
+        'কালকে আমার দুপুরের মিল বন্ধ করে দাও',
+        'আজকের বাজারে ৪৫০ টাকা মুরগি ও সবজি খরচ যোগ করো',
+      ]
+    : [
+        'Turn off my lunch tomorrow',
+        'Log 450 taka bazaar for chicken and vegetables',
       ]
 
   if (!currentMess) return null
@@ -316,15 +389,15 @@ export default function AIMarketAssistant() {
                 <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-500" />
                 <span>
                   {isBangla
-                    ? 'শুধুমাত্র তথ্য দেয় — হিসাব পরিবর্তন করে না'
-                    : 'Read-only — never edits mess records'}
+                    ? 'হিসাব বা মিল আপনার কনফার্মেশন ছাড়া বদলায় না'
+                    : 'Confirm-before-save — edits only when you approve'}
                 </span>
               </p>
             </div>
           </div>
 
           {hasLocation && (
-            <div className="nex-card shrink-0 space-y-2 p-4">
+            <div className="nex-card shrink-0 space-y-2.5 p-4">
               <span className="text-nex-muted block text-[11px] font-semibold tracking-wider uppercase">
                 {isBangla ? 'দ্রুত প্রশ্ন' : 'Quick Prompts'}
               </span>
@@ -342,6 +415,23 @@ export default function AIMarketAssistant() {
                     </span>
                     <span className="flex-1 truncate">{s.label}</span>
                     <ArrowRight className="text-nex-muted group-hover:text-nex-primary h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                  </button>
+                ))}
+              </div>
+
+              <div className="border-nex-border space-y-1.5 border-t pt-2.5">
+                <span className="text-nex-muted block text-[10px] font-semibold tracking-wider uppercase">
+                  {t('market.ai.actions.tryCommand')}
+                </span>
+                {commandExamples.map((cmd) => (
+                  <button
+                    key={cmd}
+                    type="button"
+                    onClick={() => handlePrefillCommand(cmd)}
+                    disabled={loading}
+                    className="border-nex-primary/25 bg-nex-primary-light/50 hover:bg-nex-primary-light text-nex-primary-ink block w-full cursor-pointer truncate rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-medium transition-colors"
+                  >
+                    “{cmd}”
                   </button>
                 ))}
               </div>
@@ -577,7 +667,18 @@ export default function AIMarketAssistant() {
                           }`}
                         >
                           {m.is_ai ? (
-                            <MarkdownRenderer text={m.text} />
+                            <>
+                              <MarkdownRenderer text={m.text} />
+                              {actionPlansByText[m.text] && (
+                                <AiActionCards
+                                  actions={actionPlansByText[m.text]}
+                                  appliedIds={appliedActionIds}
+                                  dismissedIds={dismissedActionIds}
+                                  onConfirm={handleConfirmAction}
+                                  onDismiss={handleDismissAction}
+                                />
+                              )}
+                            </>
                           ) : (
                             <p className="text-[13px] leading-relaxed break-words whitespace-pre-wrap text-white">
                               {m.text}

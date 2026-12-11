@@ -1,6 +1,12 @@
+export interface InlineMediaPart {
+  mimeType: string
+  data: string
+}
+
 export interface ChatMessageTurn {
   role: 'user' | 'assistant'
   text: string
+  inlineMedia?: InlineMediaPart[]
 }
 
 export interface AiRouteConfig {
@@ -265,15 +271,61 @@ async function executeProviderRequest(
   }
 }
 
-function buildGeminiGenerationConfig(model: string): Record<string, unknown> {
+export interface AiGenerationOptions {
+  responseMimeType?: 'text/plain' | 'application/json'
+  maxOutputTokens?: number
+  temperature?: number
+  allowUngroundedFallbackSuffix?: boolean
+}
+
+/**
+ * Parses a JSON object/array from an AI response, stripping optional markdown code fences.
+ */
+export function extractJsonFromAiText<T = unknown>(raw: string): T | null {
+  const cleaned = (raw || '')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim()
+  if (!cleaned) return null
+
+  try {
+    return JSON.parse(cleaned) as T
+  } catch {
+    const startObj = cleaned.indexOf('{')
+    const endObj = cleaned.lastIndexOf('}')
+    if (startObj >= 0 && endObj > startObj) {
+      try {
+        return JSON.parse(cleaned.slice(startObj, endObj + 1)) as T
+      } catch {
+        return null
+      }
+    }
+    return null
+  }
+}
+
+function buildGeminiGenerationConfig(
+  model: string,
+  options?: AiGenerationOptions
+): Record<string, unknown> {
   const thinkingConfig = model.startsWith('gemini-2.')
     ? { thinkingBudget: 0 }
     : { thinkingLevel: 'MINIMAL' }
 
-  return {
-    maxOutputTokens: DEFAULT_GEMINI_MAX_OUTPUT_TOKENS,
+  const config: Record<string, unknown> = {
+    maxOutputTokens: options?.maxOutputTokens ?? DEFAULT_GEMINI_MAX_OUTPUT_TOKENS,
     thinkingConfig,
   }
+
+  if (options?.responseMimeType === 'application/json') {
+    config.responseMimeType = 'application/json'
+  }
+  if (typeof options?.temperature === 'number') {
+    config.temperature = options.temperature
+  }
+
+  return config
 }
 
 async function callGeminiOnce(
@@ -284,23 +336,40 @@ async function callGeminiOnce(
   turns: ChatMessageTurn[],
   grounded: boolean,
   hasExternalSearchContext: boolean,
-  timeoutMs: number
+  timeoutMs: number,
+  options?: AiGenerationOptions
 ): Promise<ProviderCallOutcome> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
+  const appendFallbackSuffix = options?.allowUngroundedFallbackSuffix !== false
   const effectiveSystemPrompt =
-    grounded || hasExternalSearchContext
+    grounded || hasExternalSearchContext || !appendFallbackSuffix
       ? systemPrompt
       : systemPrompt + UNGROUNDED_FALLBACK_SYSTEM_SUFFIX
 
   const body: Record<string, unknown> = {
-    contents: turns.map((turn) => ({
-      role: turn.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: turn.text }],
-    })),
+    contents: turns.map((turn) => {
+      const parts: Array<Record<string, unknown>> = [{ text: turn.text }]
+      if (Array.isArray(turn.inlineMedia)) {
+        for (const media of turn.inlineMedia) {
+          if (media?.mimeType && media?.data) {
+            parts.push({
+              inlineData: {
+                mimeType: media.mimeType,
+                data: media.data,
+              },
+            })
+          }
+        }
+      }
+      return {
+        role: turn.role === 'assistant' ? 'model' : 'user',
+        parts,
+      }
+    }),
     systemInstruction: {
       parts: [{ text: effectiveSystemPrompt }],
     },
-    generationConfig: buildGeminiGenerationConfig(model),
+    generationConfig: buildGeminiGenerationConfig(model, options),
   }
 
   if (grounded) {
@@ -332,11 +401,26 @@ async function callOpenRouterOnce(
   hasExternalSearchContext: boolean,
   siteUrl: string,
   siteName: string,
-  timeoutMs: number
+  timeoutMs: number,
+  options?: AiGenerationOptions
 ): Promise<ProviderCallOutcome> {
-  const effectiveSystemPrompt = hasExternalSearchContext
-    ? systemPrompt
-    : systemPrompt + UNGROUNDED_FALLBACK_SYSTEM_SUFFIX
+  const appendFallbackSuffix = options?.allowUngroundedFallbackSuffix !== false
+  const effectiveSystemPrompt =
+    hasExternalSearchContext || !appendFallbackSuffix
+      ? systemPrompt
+      : systemPrompt + UNGROUNDED_FALLBACK_SYSTEM_SUFFIX
+
+  const payload: Record<string, unknown> = {
+    model,
+    max_tokens: options?.maxOutputTokens ?? DEFAULT_OPENROUTER_MAX_TOKENS,
+    messages: [
+      { role: 'system', content: effectiveSystemPrompt },
+      ...turns.map((turn) => ({ role: turn.role, content: turn.text })),
+    ],
+  }
+  if (typeof options?.temperature === 'number') {
+    payload.temperature = options.temperature
+  }
 
   return executeProviderRequest(
     fetchImpl,
@@ -349,14 +433,7 @@ async function callOpenRouterOnce(
         'HTTP-Referer': siteUrl,
         'X-Title': siteName,
       },
-      body: JSON.stringify({
-        model,
-        max_tokens: DEFAULT_OPENROUTER_MAX_TOKENS,
-        messages: [
-          { role: 'system', content: effectiveSystemPrompt },
-          ...turns.map((turn) => ({ role: turn.role, content: turn.text })),
-        ],
-      }),
+      body: JSON.stringify(payload),
     },
     extractOpenRouterText,
     timeoutMs
@@ -375,6 +452,7 @@ export async function generateWithFallback(params: {
   turns: ChatMessageTurn[]
   hasExternalSearchContext?: boolean
   fetchImpl?: typeof fetch
+  options?: AiGenerationOptions
 }): Promise<AiRouteResult> {
   const {
     config,
@@ -382,9 +460,14 @@ export async function generateWithFallback(params: {
     turns,
     hasExternalSearchContext = false,
     fetchImpl = fetch,
+    options,
   } = params
   const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS
-  const tryGeminiSearch = config.enableGeminiSearchGrounding === true
+  const hasInlineMedia = turns.some((t) => Array.isArray(t.inlineMedia) && t.inlineMedia.length > 0)
+  const tryGeminiSearch =
+    config.enableGeminiSearchGrounding === true &&
+    options?.responseMimeType !== 'application/json' &&
+    !hasInlineMedia
   const attempts: AiAttemptSummary[] = []
 
   // Tier 1 & 2: Try each Gemini key (optional grounded search first, then free-tier ungrounded)
@@ -402,7 +485,8 @@ export async function generateWithFallback(params: {
           turns,
           true,
           hasExternalSearchContext,
-          timeoutMs
+          timeoutMs,
+          options
         )
 
         if (res.ok) {
@@ -456,7 +540,8 @@ export async function generateWithFallback(params: {
         turns,
         false,
         hasExternalSearchContext,
-        timeoutMs
+        timeoutMs,
+        options
       )
 
       if (res.ok) {
@@ -493,52 +578,55 @@ export async function generateWithFallback(params: {
     }
   }
 
-  // Tier 3: Automatic reroute to OpenRouter
-  const siteUrl = config.siteUrl || 'https://www.nexmess.shop'
-  const siteName = config.siteName || 'NexMessAI'
+  // Tier 3: Automatic reroute to OpenRouter (skip if multimodal binary audio is required and no text transcript is available)
+  if (!hasInlineMedia) {
+    const siteUrl = config.siteUrl || 'https://www.nexmess.shop'
+    const siteName = config.siteName || 'NexMessAI'
 
-  for (const openRouterKey of config.openRouterKeys) {
-    for (const model of config.openRouterModels) {
-      const res = await callOpenRouterOnce(
-        fetchImpl,
-        openRouterKey,
-        model,
-        systemPrompt,
-        turns,
-        hasExternalSearchContext,
-        siteUrl,
-        siteName,
-        timeoutMs
-      )
+    for (const openRouterKey of config.openRouterKeys) {
+      for (const model of config.openRouterModels) {
+        const res = await callOpenRouterOnce(
+          fetchImpl,
+          openRouterKey,
+          model,
+          systemPrompt,
+          turns,
+          hasExternalSearchContext,
+          siteUrl,
+          siteName,
+          timeoutMs,
+          options
+        )
 
-      if (res.ok) {
-        attempts.push({ provider: 'openrouter', model, grounded: false, ok: true, status: 200 })
-        return {
-          text: res.text,
+        if (res.ok) {
+          attempts.push({ provider: 'openrouter', model, grounded: false, ok: true, status: 200 })
+          return {
+            text: res.text,
+            provider: 'openrouter',
+            model,
+            grounded: false,
+            rerouted: true,
+            attempts,
+          }
+        }
+
+        attempts.push({
           provider: 'openrouter',
           model,
           grounded: false,
-          rerouted: true,
-          attempts,
+          ok: false,
+          status: res.status,
+          reason: res.failure.reason,
+        })
+
+        if (res.failure.isKeyInvalid) {
+          break
         }
-      }
 
-      attempts.push({
-        provider: 'openrouter',
-        model,
-        grounded: false,
-        ok: false,
-        status: res.status,
-        reason: res.failure.reason,
-      })
-
-      if (res.failure.isKeyInvalid) {
-        break
-      }
-
-      // For 402, 429, 404, 5xx, timeout -> try next model
-      if (!res.failure.isRetryable) {
-        break
+        // For 402, 429, 404, 5xx, timeout -> try next model
+        if (!res.failure.isRetryable) {
+          break
+        }
       }
     }
   }

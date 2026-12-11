@@ -43,6 +43,13 @@ export interface ReportDepositRow {
   note: string
 }
 
+export interface PdfAiSummary {
+  headline: string
+  bullets: string[]
+  recommendation: string
+  source: 'ai' | 'deterministic'
+}
+
 export interface ReportData {
   messName: string
   messLocation?: string | null
@@ -64,6 +71,8 @@ export interface ReportData {
   dailyExpenses?: ReportExpenseRow[]
   dailyMeals?: ReportMealRow[]
   dailyDeposits?: ReportDepositRow[]
+  // Optional AI Executive Summary
+  aiExecutiveSummary?: PdfAiSummary | null
 }
 
 /**

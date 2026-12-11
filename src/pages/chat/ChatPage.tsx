@@ -4,19 +4,22 @@ import { useAuthStore } from '../../stores/authStore'
 import { useMessStore } from '../../stores/messStore'
 import { supabase } from '../../lib/supabase'
 import { ChatMessage } from '../../types/database'
-import { Send, MessageSquare, RefreshCw, ChevronUp } from 'lucide-react'
+import { Send, MessageSquare, RefreshCw, ChevronUp, Sparkles, Loader2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 import { usePageTitle } from '../../hooks/usePageTitle'
 import { createRealtimeChannelName } from '../../hooks/useRealtimeTable'
 import { Skeleton } from '../../components/Skeleton'
 import { sanitizeAppError } from '../../lib/errorHandler'
+import { callMarketAssistant, type RoommateMentionResponse } from '../../lib/aiAssistant'
+import { dhakaToday } from '../../lib/utils'
 import ChatBubble from './components/ChatBubble'
 import ImageUploader from './components/ImageUploader'
 import {
   CHAT_PAGE_SIZE,
   EMPTY_REACTIONS,
   type ChatReaction,
+  detectRoommateAiMention,
   getOldestPersistedMessage,
   isNearChatBottom,
   mergePageReactions,
@@ -102,19 +105,21 @@ export default function ChatPage() {
   const { t } = useTranslation()
   usePageTitle(t('chat.title'))
 
-  const { profile } = useAuthStore()
+  const { profile, session } = useAuthStore()
   const { currentMess, members } = useMessStore()
 
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [reactions, setReactions] = useState<ChatReaction[]>([])
   const [newMessage, setNewMessage] = useState('')
   const [sending, setSending] = useState(false)
+  const [aiThinking, setAiThinking] = useState(false)
   const [initialLoading, setInitialLoading] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [hasMore, setHasMore] = useState(false)
   const [showStartBanner, setShowStartBanner] = useState(false)
 
   const messagesContainerRef = useRef<HTMLDivElement>(null)
+  const chatInputRef = useRef<HTMLInputElement>(null)
   const messagesRef = useRef<ChatMessage[]>([])
   const membersRef = useRef(members)
   const profileIdRef = useRef(profile?.id)
@@ -179,6 +184,7 @@ export default function ChatPage() {
     hasMoreRef.current = false
     isNearBottomRef.current = true
     pendingScrollActionRef.current = null
+    setAiThinking(false)
 
     if (!messId) {
       initialLoadingRef.current = false
@@ -367,12 +373,15 @@ export default function ChatPage() {
         },
         (payload) => {
           const newMsg = payload.new as ChatMessage
-          const senderProfile = membersRef.current.find(
-            (m) => m.user_id === newMsg.sender_id
-          )?.profiles
+          const senderProfile = newMsg.sender_id
+            ? membersRef.current.find((m) => m.user_id === newMsg.sender_id)?.profiles
+            : undefined
           const completeMsg: ChatMessage = {
             ...newMsg,
-            profiles: senderProfile || ({ username: 'Unknown' } as ChatMessage['profiles']),
+            profiles:
+              newMsg.sender_id === null
+                ? undefined
+                : senderProfile || ({ username: 'Unknown' } as ChatMessage['profiles']),
           }
 
           if (isNearBottomRef.current) {
@@ -457,12 +466,71 @@ export default function ChatPage() {
 
     if (data && !error) {
       setMessages((prev) => reconcileSentMessage(prev, tempId, data as ChatMessage))
+
+      if (messageType === 'text' && detectRoommateAiMention(msgText) && session?.access_token) {
+        const recentMessages = messagesRef.current
+          .filter((m) => !m.id.startsWith('temp-') && m.message_type !== 'image')
+          .slice(-8)
+          .map((m) => ({
+            username:
+              m.sender_id === null ? 'NexMessAI' : m.profiles?.username || t('common.member'),
+            text: m.text.slice(0, 220),
+          }))
+
+        setAiThinking(true)
+        pendingScrollActionRef.current = { type: 'bottom-smooth' }
+
+        void callMarketAssistant<RoommateMentionResponse>(
+          {
+            mess_id: messId,
+            action: 'roommate_chat_mention',
+            message: msgText,
+            recent_messages: recentMessages,
+            date_str: dhakaToday(),
+          },
+          session.access_token
+        )
+          .then((res) => {
+            if (seq !== requestSeqRef.current || activeMessIdRef.current !== messId) return
+            if (res.savedMessage) {
+              if (isNearBottomRef.current) {
+                pendingScrollActionRef.current = { type: 'bottom-smooth' }
+              }
+              setMessages((prev) =>
+                mergeRealtimeInsertMessage(prev, res.savedMessage!, profileIdRef.current)
+              )
+            }
+          })
+          .catch((aiErr: unknown) => {
+            if (seq !== requestSeqRef.current || activeMessIdRef.current !== messId) return
+            toast.error(
+              sanitizeAppError(
+                aiErr,
+                t('chat.aiError', { defaultValue: 'NexMessAI could not reply right now' })
+              )
+            )
+          })
+          .finally(() => {
+            if (seq === requestSeqRef.current && activeMessIdRef.current === messId) {
+              setAiThinking(false)
+            }
+          })
+      }
     } else {
       setMessages((prev) => prev.filter((m) => m.id !== tempId))
       toast.error(
         sanitizeAppError(error, t('chat.sendError', { defaultValue: 'Failed to send message' }))
       )
     }
+  }
+
+  const handleTagAi = () => {
+    setNewMessage((prev) => {
+      if (detectRoommateAiMention(prev)) return prev
+      const trimmed = prev.trimStart()
+      return trimmed ? `@ai ${trimmed}` : '@ai '
+    })
+    chatInputRef.current?.focus()
   }
 
   const handleAddReaction = useCallback(
@@ -580,6 +648,22 @@ export default function ChatPage() {
                   />
                 )
               })}
+              {aiThinking && (
+                <div
+                  className="mr-auto flex max-w-[85%] items-center gap-2"
+                  role="status"
+                  aria-live="polite"
+                  data-testid="chat-ai-thinking"
+                >
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#2F4B39] via-[#3A5643] to-emerald-600 text-white shadow-xs sm:h-8 sm:w-8">
+                    <Sparkles className="h-3.5 w-3.5 animate-pulse" />
+                  </div>
+                  <div className="bg-nex-surface border-nex-border inline-flex items-center gap-2 rounded-2xl rounded-bl-sm border px-3 py-2 text-xs shadow-xs">
+                    <Loader2 className="text-nex-primary h-3.5 w-3.5 animate-spin dark:text-emerald-400" />
+                    <span className="text-nex-muted font-medium">{t('chat.aiThinking')}</span>
+                  </div>
+                </div>
+              )}
             </div>
             <div className="h-1 shrink-0" />
           </>
@@ -591,7 +675,19 @@ export default function ChatPage() {
           messId={currentMess.id}
           onUploadComplete={(url) => handleSend(undefined, url, 'image')}
         />
+        <button
+          type="button"
+          onClick={handleTagAi}
+          title={t('chat.tagAiTooltip')}
+          aria-label={t('chat.tagAiTooltip')}
+          className="border-nex-primary/30 bg-nex-primary-light text-nex-primary-ink hover:bg-nex-primary/15 flex shrink-0 cursor-pointer items-center gap-1 rounded-xl border px-2.5 text-xs font-bold transition-colors active:scale-95"
+          data-testid="chat-tag-ai-btn"
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+          <span>@ai</span>
+        </button>
         <input
+          ref={chatInputRef}
           type="text"
           value={newMessage}
           onChange={(e) => setNewMessage(e.target.value)}

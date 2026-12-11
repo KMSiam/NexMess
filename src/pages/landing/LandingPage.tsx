@@ -22,6 +22,7 @@ import { APP_VERSION } from '../../lib/version'
 import SupportModal from '../../components/SupportModal'
 import LanguageSwitcher from '../../components/LanguageSwitcher'
 import HeroDashboardPreview from './components/HeroDashboardPreview'
+import TryNexMessAIWidget from './components/TryNexMessAIWidget'
 
 const ROOMMATE_CHIPS = [
   {
@@ -280,6 +281,9 @@ export default function LandingPage() {
             </div>
           </div>
         </section>
+
+        {/* Interactive Public NexMessAI Sandbox */}
+        <TryNexMessAIWidget isBangla={isBangla} />
 
         {/* About Section for SEO */}
         <section className="mx-auto max-w-3xl px-6 py-16 text-center sm:py-20">

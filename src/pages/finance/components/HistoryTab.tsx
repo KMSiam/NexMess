@@ -6,7 +6,7 @@ import { supabase } from '../../../lib/supabase'
 import { History, Plus, Download, RefreshCw, Calendar } from 'lucide-react'
 import { format } from 'date-fns'
 import { formatCurrency, formatNumber, formatLocalizedDate } from '../../../lib/utils'
-import { computeSettlements, type ReportData } from '../../../lib/reportSettlements'
+import { computeSettlements, type PdfAiSummary, type ReportData } from '../../../lib/reportSettlements'
 import { sanitizeAppError } from '../../../lib/errorHandler'
 import toast from 'react-hot-toast'
 import { CardSkeleton, ListSkeleton } from '../../../components/Skeleton'
@@ -75,12 +75,13 @@ interface ReportSummary {
   dailyExpenses?: ExpenseEntry[]
   dailyMeals?: MealEntry[]
   dailyDeposits?: DepositEntry[]
+  aiSummary?: PdfAiSummary
 }
 
 export default function HistoryTab() {
   const { t } = useTranslation()
   const { currentMess, members } = useMessStore()
-  const { user, profile } = useAuthStore()
+  const { user, profile, session } = useAuthStore()
   const isManager = members.some((m) => m.user_id === user?.id && m.role === 'manager' && m.status === 'approved')
   const [reports, setReports] = useState<MonthlyReport[]>([])
   const [loading, setLoading] = useState(true)
@@ -205,8 +206,26 @@ export default function HistoryTab() {
     if (downloadingMonth) return
     setDownloadingMonth(report.month)
     try {
-      const { buildReportPdf } = await import('../../../lib/reportPdf')
-      buildReportPdf(buildData(report))
+      const [{ buildReportPdf }, { fetchPdfExecutiveSummary }] = await Promise.all([
+        import('../../../lib/reportPdf'),
+        import('../../../lib/pdfAiSummary'),
+      ])
+      const reportData = buildData(report)
+      const cachedAi = report.summary?.aiSummary
+      const aiExecutiveSummary =
+        cachedAi?.headline && Array.isArray(cachedAi.bullets) && cachedAi.bullets.length > 0
+          ? cachedAi
+          : await fetchPdfExecutiveSummary({
+              messId: currentMess.id,
+              reportId: report.id,
+              reportData,
+              accessToken: session?.access_token,
+            })
+
+      buildReportPdf({
+        ...reportData,
+        aiExecutiveSummary,
+      })
       toast.success(t('finance.history.downloadedToast'))
     } catch (err) {
       toast.error(sanitizeAppError(err, 'Failed to generate PDF report'))

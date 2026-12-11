@@ -1,11 +1,28 @@
 import { useState, useEffect } from 'react'
-import { Plus, ImageIcon, Receipt, Edit2, Trash2, X } from 'lucide-react'
+import { Plus, ImageIcon, Receipt, Edit2, Trash2, X, Mic } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { useAuthStore } from '../../../stores/authStore'
+import { useMessStore } from '../../../stores/messStore'
 import { formatCurrency, formatLocalizedDate, isSafeHttpUrl } from '../../../lib/utils'
 import EmptyState from '../../../components/EmptyState'
 import ConfirmDialog from '../../../components/ConfirmDialog'
+import SelectDropdown, { type SelectOption } from '../../../components/SelectDropdown'
 import type { Expense } from '../../../types/database'
 import { getFinanceCategoryMeta } from './financeCategories'
+import VoiceBazaarPanel from './VoiceBazaarPanel'
+
+const EXPENSE_CATEGORY_KEYS = [
+  'bazaar',
+  'utilities',
+  'gas',
+  'electricity',
+  'water',
+  'internet',
+  'maid',
+  'waste',
+  'rent',
+  'other',
+] as const
 
 interface ExpenseTabProps {
   expenses: Expense[]
@@ -23,7 +40,10 @@ export default function ExpenseTab({
   onDeleteExpense,
 }: ExpenseTabProps) {
   const { t } = useTranslation()
+  const { session } = useAuthStore()
+  const { currentMess } = useMessStore()
   const [showAddExpense, setShowAddExpense] = useState(false)
+  const [voiceExpanded, setVoiceExpanded] = useState(false)
   const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null)
 
   const [expAmount, setExpAmount] = useState('')
@@ -65,6 +85,7 @@ export default function ExpenseTab({
 
   const handleCancel = () => {
     setShowAddExpense(false)
+    setVoiceExpanded(false)
     setEditingExpenseId(null)
     setExpAmount('')
     setExpDesc('')
@@ -81,6 +102,17 @@ export default function ExpenseTab({
     return () => window.removeEventListener('keydown', onKey)
   }, [showAddExpense])
 
+  const categoryOptions: SelectOption[] = EXPENSE_CATEGORY_KEYS.map((key) => {
+    const meta = getFinanceCategoryMeta(key)
+    return {
+      value: key,
+      label: t(`finance.categories.${key}`),
+      icon: meta.icon,
+      iconBgClass: meta.bgClass,
+      iconTextClass: meta.textClass,
+    }
+  })
+
   const confirmDelete = async () => {
     if (!deleteExpenseId) return
     setLoading(true)
@@ -91,12 +123,30 @@ export default function ExpenseTab({
 
   return (
     <div className="space-y-4">
-      <button
-        onClick={() => setShowAddExpense(true)}
-        className="nex-btn-primary text-sm"
-      >
-        <Plus className="h-4 w-4" /> {t('finance.expenseModal.addTitle')}
-      </button>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            setVoiceExpanded(false)
+            setShowAddExpense(true)
+          }}
+          className="nex-btn-primary text-sm"
+        >
+          <Plus className="h-4 w-4" /> {t('finance.expenseModal.addTitle')}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setVoiceExpanded(true)
+            setShowAddExpense(true)
+          }}
+          className="border-nex-primary/30 bg-nex-primary-light text-nex-primary-ink hover:bg-nex-primary/15 inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-semibold transition-colors"
+          data-testid="open-voice-bazaar-btn"
+        >
+          <Mic className="h-4 w-4" /> {t('finance.voice.quickBtn')}
+        </button>
+      </div>
 
       {showAddExpense && (
         <div
@@ -104,7 +154,7 @@ export default function ExpenseTab({
           onClick={handleCancel}
         >
           <div
-            className="nex-card animate-slide-up w-full max-w-md rounded-b-none p-5 sm:rounded-b-2xl"
+            className="nex-card animate-slide-up max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-b-none p-5 sm:rounded-b-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-4 flex items-center justify-between">
@@ -123,6 +173,18 @@ export default function ExpenseTab({
               </button>
             </div>
             <form onSubmit={handleSubmit} className="space-y-3">
+              {!editingExpenseId && currentMess?.id && (
+                <VoiceBazaarPanel
+                  messId={currentMess.id}
+                  accessToken={session?.access_token}
+                  initialExpanded={voiceExpanded}
+                  onParsed={(parsed) => {
+                    if (parsed.amount > 0) setExpAmount(String(parsed.amount))
+                    if (parsed.description) setExpDesc(parsed.description)
+                    if (parsed.category) setExpCategory(parsed.category)
+                  }}
+                />
+              )}
               <div>
                 <label className="text-nex-text mb-1 block text-sm font-medium">
                   {t('finance.expenseModal.amountLabel')}
@@ -137,6 +199,18 @@ export default function ExpenseTab({
                   step="0.01"
                   min="0"
                   autoFocus
+                />
+              </div>
+              <div>
+                <label className="text-nex-text mb-1 block text-sm font-medium">
+                  {t('finance.expenseModal.categoryLabel')}
+                </label>
+                <SelectDropdown
+                  options={categoryOptions}
+                  value={expCategory}
+                  onChange={setExpCategory}
+                  ariaLabel={t('finance.expenseModal.categoryLabel')}
+                  size="sm"
                 />
               </div>
               <div>
