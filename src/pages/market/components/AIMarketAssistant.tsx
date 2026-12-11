@@ -134,7 +134,7 @@ export default function AIMarketAssistant() {
       const sessionKey = `${targetMessId}:${targetUserId ?? ''}`
       let query = supabase
         .from('market_chat_messages')
-        .select('*, profiles(username, avatar_url)')
+        .select('*, profiles!market_chat_messages_sender_id_fkey(username, avatar_url)')
         .eq('mess_id', targetMessId)
         .eq('visibility', scopeToFetch)
 
@@ -142,12 +142,17 @@ export default function AIMarketAssistant() {
         query = query.eq('owner_id', targetUserId!)
       }
 
-      const { data } = await query
+      const { data, error } = await query
         .order('created_at', { ascending: false })
         .order('id', { ascending: false })
         .limit(20)
 
       if (activeSessionKeyRef.current !== sessionKey) return
+      if (error) {
+        console.error('[AIMarketAssistant] Failed to fetch messages:', error)
+        toast.error(sanitizeAppError(error, 'Failed to load chat history.'))
+        return
+      }
       if (data) {
         setMessagesByScope((prev) => ({
           ...prev,

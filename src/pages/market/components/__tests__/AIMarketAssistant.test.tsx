@@ -6,10 +6,11 @@ import AIMarketAssistant from '../AIMarketAssistant'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-const { storedRows, insertMock, deleteMock, eqCalls, callAssistantMock } = vi.hoisted(() => {
+const { storedRows, selectMock, insertMock, deleteMock, eqCalls, callAssistantMock } = vi.hoisted(() => {
   const rows: Array<Record<string, unknown>> = []
   return {
     storedRows: rows,
+    selectMock: vi.fn(),
     insertMock: vi.fn(async (row: Record<string, unknown>) => {
       rows.push({
         id: `user-msg-${rows.length + 1}`,
@@ -98,7 +99,10 @@ vi.mock('../../../../lib/supabase', () => {
   const buildSelectChain = () => {
     let visFilter: unknown = undefined
     const chain = {
-      select: () => chain,
+      select: (columns: string) => {
+        selectMock(columns)
+        return chain
+      },
       eq: (col: string, val: unknown) => {
         eqCalls.push({ col, val })
         if (col === 'visibility') visFilter = val
@@ -142,6 +146,7 @@ describe('AIMarketAssistant Dual Chat (Shared Mess vs Personal)', () => {
   beforeEach(() => {
     storedRows.length = 0
     eqCalls.length = 0
+    selectMock.mockClear()
     insertMock.mockClear()
     deleteMock.mockClear()
     callAssistantMock.mockClear()
@@ -174,6 +179,9 @@ describe('AIMarketAssistant Dual Chat (Shared Mess vs Personal)', () => {
     const sharedTab = tabs.find((el) => el.textContent?.includes('Shared Mess'))
     const personalTab = tabs.find((el) => el.textContent?.includes('Personal'))
     expect(sharedTab?.getAttribute('aria-selected')).toBe('true')
+    expect(selectMock).toHaveBeenCalledWith(
+      '*, profiles!market_chat_messages_sender_id_fkey(username, avatar_url)'
+    )
     expect(eqCalls.some((c) => c.col === 'visibility' && c.val === 'shared')).toBe(true)
     expect(eqCalls.some((c) => c.col === 'visibility' && c.val === 'personal')).toBe(true)
 
