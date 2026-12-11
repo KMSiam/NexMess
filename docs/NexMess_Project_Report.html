@@ -1,0 +1,2149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NexMess — Project &amp; Release Technical Report (v2.24.6)</title>
+  <style>
+    :root {
+      --navy: #1f4e79;
+      --navy-dark: #163a5a;
+      --navy-light: #edf3f9;
+      --accent: #2563eb;
+      --ink: #1e293b;
+      --muted: #475569;
+      --subtle: #64748b;
+      --border: #cbd5e1;
+      --border-light: #e2e8f0;
+      --code-bg: #f1f5f9;
+      --paper: #ffffff;
+      --desk: #e9eef4;
+      --pass-bg: #ecfdf5;
+      --pass-fg: #047857;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      padding: 28px 16px 64px;
+      background-color: var(--desk);
+      color: var(--ink);
+      font-family: "Calibri", "Segoe UI", "Inter", -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
+      font-size: 11pt;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Floating Print / Navigation Toolbar (Hidden in Print/PDF) */
+    .no-print-bar {
+      position: fixed;
+      top: 14px;
+      right: 18px;
+      z-index: 1000;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(255, 255, 255, 0.96);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 7px 12px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+      backdrop-filter: blur(8px);
+      font-size: 12.5px;
+    }
+
+    .no-print-bar .badge-ver {
+      background: var(--navy-light);
+      color: var(--navy);
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+    }
+
+    .no-print-bar a,
+    .no-print-bar button {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--ink);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .no-print-bar a:hover,
+    .no-print-bar button:hover {
+      background: var(--navy-light);
+      border-color: var(--navy);
+    }
+
+    .no-print-bar button.primary-btn {
+      background: var(--navy);
+      border-color: var(--navy);
+      color: #fff;
+    }
+
+    .no-print-bar button.primary-btn:hover {
+      background: var(--navy-dark);
+    }
+
+    /* A4 Document Container */
+    .report-sheet {
+      max-width: 210mm;
+      margin: 0 auto 24px;
+      background: var(--paper);
+      padding: 20mm 19mm 22mm;
+      box-shadow: 0 6px 28px rgba(15, 23, 42, 0.10);
+      border: 1px solid #d8e0ea;
+    }
+
+    .page-break {
+      border-top: 2px dashed #cbd5e1;
+      margin: 34px 0 30px;
+      padding-top: 4px;
+      position: relative;
+    }
+
+    .page-break::after {
+      content: "Page Break";
+      position: absolute;
+      top: -10px;
+      right: 0;
+      background: #fff;
+      color: #94a3b8;
+      font-size: 10px;
+      font-weight: 600;
+      padding: 0 6px;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+    }
+
+    /* Cover Page */
+    .cover-page {
+      min-height: 245mm;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      text-align: center;
+      padding: 14mm 8mm 10mm;
+    }
+
+    .cover-brand {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      margin-top: 8mm;
+    }
+
+    .cover-logo {
+      width: 72px;
+      height: 72px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, #1f4e79 0%, #2563eb 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-size: 36px;
+      font-weight: 800;
+      letter-spacing: -1px;
+      box-shadow: 0 10px 24px rgba(31, 78, 121, 0.22);
+    }
+
+    .cover-wordmark {
+      font-size: 28pt;
+      font-weight: 800;
+      color: var(--navy);
+      letter-spacing: -0.5px;
+      margin: 4px 0 0;
+    }
+
+    .cover-tagline {
+      font-size: 12pt;
+      color: var(--muted);
+      font-style: italic;
+      margin: 0;
+    }
+
+    .cover-title-block {
+      margin: 14mm auto 10mm;
+      padding: 18px 20px;
+      border-top: 2.5px solid var(--navy);
+      border-bottom: 2.5px solid var(--navy);
+      width: 100%;
+    }
+
+    .cover-doc-type {
+      font-size: 10.5pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+      color: var(--accent);
+      margin-bottom: 6px;
+    }
+
+    .cover-main-title {
+      font-size: 20pt;
+      font-weight: 700;
+      color: var(--ink);
+      margin: 0 0 8px;
+      line-height: 1.25;
+    }
+
+    .cover-subtitle {
+      font-size: 11pt;
+      color: var(--muted);
+      margin: 0;
+    }
+
+    .cover-meta-table {
+      width: 88%;
+      margin: 8mm auto;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: 10.5pt;
+    }
+
+    .cover-meta-table th,
+    .cover-meta-table td {
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+    }
+
+    .cover-meta-table th {
+      width: 34%;
+      background: var(--navy-light);
+      color: var(--navy-dark);
+      font-weight: 700;
+    }
+
+    .cover-meta-table td a {
+      color: var(--accent);
+      text-decoration: none;
+      word-break: break-all;
+    }
+
+    .cover-meta-table td a:hover {
+      text-decoration: underline;
+    }
+
+    .cover-footer {
+      font-size: 9.5pt;
+      color: var(--subtle);
+      border-top: 1px solid var(--border-light);
+      padding-top: 10px;
+    }
+
+    /* Headings matching PDF style */
+    h1.chapter-title {
+      font-size: 18pt;
+      font-weight: 700;
+      color: var(--navy);
+      border-bottom: 2px solid var(--navy);
+      padding-bottom: 5px;
+      margin: 26px 0 14px;
+      line-height: 1.25;
+      page-break-after: avoid;
+      break-after: avoid;
+    }
+
+    h2.section-title {
+      font-size: 13pt;
+      font-weight: 700;
+      color: var(--navy);
+      margin: 20px 0 8px;
+      line-height: 1.3;
+      page-break-after: avoid;
+      break-after: avoid;
+    }
+
+    h3.sub-title {
+      font-size: 11.2pt;
+      font-weight: 700;
+      color: var(--ink);
+      margin: 14px 0 6px;
+      page-break-after: avoid;
+      break-after: avoid;
+    }
+
+    p {
+      margin: 0 0 10px;
+      text-align: justify;
+    }
+
+    ul, ol {
+      margin: 0 0 12px;
+      padding-left: 22px;
+    }
+
+    li {
+      margin-bottom: 5px;
+      text-align: justify;
+    }
+
+    code {
+      font-family: "Consolas", "Cascadia Code", "Courier New", monospace;
+      font-size: 9.4pt;
+      background: var(--code-bg);
+      color: #0f172a;
+      padding: 1.5px 5px;
+      border-radius: 3px;
+      border: 1px solid #e2e8f0;
+    }
+
+    /* Table of Contents */
+    .toc-list {
+      list-style: none;
+      padding-left: 0;
+      margin: 12px 0 18px;
+    }
+
+    .toc-list li {
+      margin-bottom: 6px;
+      text-align: left;
+    }
+
+    .toc-list a {
+      color: var(--ink);
+      text-decoration: none;
+      display: flex;
+      justify-content: space-between;
+      border-bottom: 1px dotted #cbd5e1;
+      padding: 2px 0;
+    }
+
+    .toc-list a:hover {
+      color: var(--navy);
+      border-bottom-color: var(--navy);
+    }
+
+    .toc-list .toc-l1 {
+      font-weight: 700;
+      color: var(--navy-dark);
+      margin-top: 6px;
+    }
+
+    .toc-list .toc-l2 {
+      padding-left: 22px;
+      font-size: 10.5pt;
+    }
+
+    .toc-tag {
+      font-size: 9pt;
+      color: var(--subtle);
+      font-weight: 600;
+    }
+
+    /* Data Tables matching PDF navy header style */
+    table.report-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0 18px;
+      font-size: 9.8pt;
+      line-height: 1.42;
+    }
+
+    table.report-table th,
+    table.report-table td {
+      border: 1px solid #475569;
+      padding: 7px 9px;
+      vertical-align: top;
+      text-align: left;
+    }
+
+    table.report-table thead th {
+      background-color: var(--navy);
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 9.8pt;
+    }
+
+    table.report-table tbody tr:nth-child(even) {
+      background-color: #f8fafc;
+    }
+
+    table.report-table tr {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .status-pass {
+      display: inline-block;
+      background: var(--pass-bg);
+      color: var(--pass-fg);
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 4px;
+      font-size: 9pt;
+      border: 1px solid #a7f3d0;
+    }
+
+    /* Diagrams */
+    .diagram-box {
+      border: 1px solid var(--border);
+      background: #ffffff;
+      border-radius: 6px;
+      padding: 10px;
+      margin: 12px 0 8px;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .diagram-box svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    .figure-caption {
+      text-align: center;
+      font-size: 9.6pt;
+      font-style: italic;
+      color: var(--muted);
+      margin: 4px 0 16px;
+    }
+
+    /* Screenshot Blank Spaces (Word / PDF Placeholder Style) */
+    .role-label {
+      font-size: 11pt;
+      font-weight: 700;
+      color: var(--ink);
+      margin: 12px 0 6px;
+      page-break-after: avoid;
+      break-after: avoid;
+    }
+
+    .screenshot-pair {
+      display: grid;
+      grid-template-columns: 1fr 2.45fr;
+      gap: 10px;
+      margin: 8px 0 14px;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .screenshot-grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin: 8px 0 14px;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .screenshot-slot {
+      border: 1.5px solid #94a3b8;
+      background: #ffffff;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .screenshot-slot-inner {
+      border: 1.5px dashed #cbd5e1;
+      background: #fafcff;
+      flex: 1;
+      min-height: 76mm;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 12px;
+      color: #64748b;
+    }
+
+    .screenshot-slot.tall .screenshot-slot-inner {
+      min-height: 92mm;
+    }
+
+    .screenshot-slot.compact .screenshot-slot-inner {
+      min-height: 62mm;
+    }
+
+    .screenshot-slot.single-wide {
+      margin: 8px 0 14px;
+    }
+
+    .screenshot-slot.single-wide .screenshot-slot-inner {
+      min-height: 82mm;
+    }
+
+    .slot-badge {
+      font-size: 8.5pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--navy);
+      background: var(--navy-light);
+      padding: 2px 8px;
+      border-radius: 4px;
+      margin-bottom: 6px;
+    }
+
+    .slot-title {
+      font-size: 9.8pt;
+      font-weight: 700;
+      color: #334155;
+      margin-bottom: 3px;
+    }
+
+    .slot-hint {
+      font-size: 8.5pt;
+      color: #94a3b8;
+      max-width: 280px;
+    }
+
+    .screenshot-slot img {
+      width: 100%;
+      height: auto;
+      display: block;
+      object-fit: contain;
+    }
+
+    .note-callout {
+      background: var(--navy-light);
+      border-left: 3.5px solid var(--navy);
+      padding: 9px 13px;
+      margin: 10px 0 14px;
+      font-size: 10pt;
+      text-align: left;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .update-template-box {
+      border: 1.5px dashed var(--navy);
+      background: #f8fafc;
+      padding: 12px 14px;
+      border-radius: 6px;
+      font-size: 10pt;
+      margin-top: 12px;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .ref-list p {
+      text-align: left;
+      padding-left: 24px;
+      text-indent: -24px;
+      margin-bottom: 9px;
+      font-size: 10.5pt;
+    }
+
+    /* Print Rules for A4 PDF Output */
+    @page {
+      size: A4 portrait;
+      margin: 16mm 16mm 18mm 16mm;
+    }
+
+    @media print {
+      body {
+        background: #ffffff;
+        padding: 0;
+        margin: 0;
+      }
+
+      .no-print-bar {
+        display: none !important;
+      }
+
+      .report-sheet {
+        max-width: none;
+        width: 100%;
+        margin: 0;
+        padding: 0;
+        box-shadow: none;
+        border: none;
+      }
+
+      .page-break {
+        border: none;
+        margin: 0;
+        padding: 0;
+        page-break-before: always;
+        break-before: page;
+      }
+
+      .page-break::after {
+        display: none;
+      }
+
+      .cover-page {
+        min-height: 254mm;
+        padding: 10mm 4mm;
+      }
+
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+    }
+
+    @media (max-width: 780px) {
+      .report-sheet {
+        padding: 18px 16px;
+      }
+      .screenshot-pair,
+      .screenshot-grid-2 {
+        grid-template-columns: 1fr;
+      }
+      .no-print-bar {
+        left: 12px;
+        right: 12px;
+        justify-content: space-between;
+        flex-wrap: wrap;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Floating Print & Navigation Bar -->
+  <div class="no-print-bar">
+    <span class="badge-ver">v2.24.6</span>
+    <a href="#toc">Table of Contents</a>
+    <a href="#sec-4">Features &amp; Screenshots</a>
+    <a href="#sec-10">Update Log</a>
+    <button type="button" class="primary-btn" onclick="window.print()">Print / Save PDF</button>
+  </div>
+
+  <div class="report-sheet">
+
+    <!-- ==================== COVER PAGE ==================== -->
+    <section class="cover-page" id="cover">
+      <div class="cover-brand">
+        <div class="cover-logo" aria-hidden="true">N</div>
+        <h1 class="cover-wordmark">NEXMESS</h1>
+        <p class="cover-tagline">Smart Mess Management &amp; Shared Living Ecosystem</p>
+      </div>
+
+      <div class="cover-title-block">
+        <div class="cover-doc-type">Living Technical Report &amp; Release Tracker</div>
+        <h2 class="cover-main-title">Full-Stack Architecture, Database Design, Feature Specification &amp; Update Documentation</h2>
+        <p class="cover-subtitle">
+          Maintained in formal A4 technical report format with dedicated screenshot placeholders for ongoing product releases, UI reviews, and archival documentation.
+        </p>
+      </div>
+
+      <table class="cover-meta-table">
+        <tbody>
+          <tr>
+            <th>Project Name</th>
+            <td>NexMess (Full-Stack Web Application &amp; Installable PWA)</td>
+          </tr>
+          <tr>
+            <th>Current Version</th>
+            <td><code>v2.24.6</code> (Single Source of Truth: <code>package.json</code> &rarr; <code>APP_VERSION</code>)</td>
+          </tr>
+          <tr>
+            <th>Maintainer / Author</th>
+            <td>K. M. Siam</td>
+          </tr>
+          <tr>
+            <th>GitHub Repository</th>
+            <td><a href="https://github.com/KMSiam/NexMess.git" target="_blank" rel="noopener">https://github.com/KMSiam/NexMess.git</a></td>
+          </tr>
+          <tr>
+            <th>Live Production URL</th>
+            <td><a href="https://www.nexmess.shop/" target="_blank" rel="noopener">https://www.nexmess.shop/</a></td>
+          </tr>
+          <tr>
+            <th>Core Stack</th>
+            <td>React 19, TypeScript 5.7, Tailwind CSS v4, Zustand 5, Supabase PostgreSQL, Deno Edge Functions, Gemini AI &amp; OpenRouter</td>
+          </tr>
+          <tr>
+            <th>Verification Status</th>
+            <td>154/154 Unit Tests Passing (25 Vitest Suites) &bull; Playwright E2E Smoke Suite &bull; 90 PWA Precache Entries</td>
+          </tr>
+          <tr>
+            <th>Last Updated</th>
+            <td>December 11, 2026</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="cover-footer">
+        NexMess Technical Documentation &bull; Living Reference Document &bull; Replace dashed figure frames with production screenshots before exporting PDF.
+      </div>
+    </section>
+
+    <div class="page-break"></div>
+
+    <!-- ==================== TABLE OF CONTENTS ==================== -->
+    <section id="toc">
+      <h1 class="chapter-title" style="margin-top: 0;">Table of Contents</h1>
+      <ul class="toc-list">
+        <li><a class="toc-l1" href="#sec-1"><span>1. Objectives &amp; Scope</span><span class="toc-tag">Section 1</span></a></li>
+        <li><a class="toc-l1" href="#sec-2"><span>2. System Architecture Diagram</span><span class="toc-tag">Section 2</span></a></li>
+        <li><a class="toc-l2" href="#sec-2-1"><span>a. Three-Tier System Architecture Diagram (v2.24.5)</span><span class="toc-tag">Figure 1</span></a></li>
+        <li><a class="toc-l2" href="#sec-2-2"><span>b. Technology Stack Summary</span><span class="toc-tag">Table 2.1</span></a></li>
+        <li><a class="toc-l1" href="#sec-3"><span>3. Database Schema &amp; ER Diagram</span><span class="toc-tag">Section 3</span></a></li>
+        <li><a class="toc-l2" href="#sec-3-1"><span>a. Entity-Relationship (ER) Diagram (20 Tables + Storage)</span><span class="toc-tag">Figure 2</span></a></li>
+        <li><a class="toc-l2" href="#sec-3-2"><span>b. Table Definitions &amp; Keys</span><span class="toc-tag">Table 3.1</span></a></li>
+        <li><a class="toc-l2" href="#sec-3-3"><span>c. Key Stored Procedures (RPC), Triggers &amp; Storage</span><span class="toc-tag">3.3 &ndash; 3.4</span></a></li>
+        <li><a class="toc-l1" href="#sec-4"><span>4. Application Features &amp; Screenshot Placeholders</span><span class="toc-tag">Section 4</span></a></li>
+        <li><a class="toc-l2" href="#sec-4-1"><span>a. Public Landing Page, Live AI Sandbox, FAQ &amp; Legal Pages</span><span class="toc-tag">4.1</span></a></li>
+        <li><a class="toc-l2" href="#sec-4-2"><span>b. User Registration &amp; Email Verification</span><span class="toc-tag">4.2</span></a></li>
+        <li><a class="toc-l2" href="#sec-4-3"><span>c. User Login &amp; Google OAuth</span><span class="toc-tag">4.3</span></a></li>
+        <li><a class="toc-l2" href="#sec-4-4"><span>d. Password Recovery</span><span class="toc-tag">4.4</span></a></li>
+        <li><a class="toc-l2" href="#sec-4-5"><span>e. Onboarding, Mess Creation/Joining &amp; Invite Links</span><span class="toc-tag">4.5</span></a></li>
+        <li><a class="toc-l2" href="#sec-4-6"><span>f. Dashboard (Manager &amp; Member Views)</span><span class="toc-tag">4.6</span></a></li>
+        <li><a class="toc-l2" href="#sec-4-7"><span>g. Meal Calendar (CRUD &amp; Cut-Off Enforcement)</span><span class="toc-tag">4.7</span></a></li>
+        <li><a class="toc-l2" href="#sec-4-8"><span>h. Finance Tracker, Voice-to-Bazaar Logger &amp; Calculator</span><span class="toc-tag">4.8</span></a></li>
+        <li><a class="toc-l2" href="#sec-4-9"><span>i. Dual-Thread NexMessAI &amp; Action Co-Pilot</span><span class="toc-tag">4.9</span></a></li>
+        <li><a class="toc-l2" href="#sec-4-10"><span>j. Bazaar Scheduler &amp; Meal Routine Planner</span><span class="toc-tag">4.10</span></a></li>
+        <li><a class="toc-l2" href="#sec-4-11"><span>k. Real-Time Group Chat (@ai Mentions &amp; Reactions)</span><span class="toc-tag">4.11</span></a></li>
+        <li><a class="toc-l2" href="#sec-4-12"><span>l. Activity Log &amp; Audit Feed</span><span class="toc-tag">4.12</span></a></li>
+        <li><a class="toc-l2" href="#sec-4-13"><span>m. Settings, Member Management &amp; Verification</span><span class="toc-tag">4.13</span></a></li>
+        <li><a class="toc-l2" href="#sec-4-14"><span>n. Push Notifications (PWA) &amp; Notification Center</span><span class="toc-tag">4.14</span></a></li>
+        <li><a class="toc-l2" href="#sec-4-15"><span>o. PDF Report Exports (Finance Ledger &amp; Meal Report)</span><span class="toc-tag">4.15</span></a></li>
+        <li><a class="toc-l2" href="#sec-4-16"><span>p. Bilingual EN/BN Localization, Theme Sync &amp; Search/Filter</span><span class="toc-tag">4.16</span></a></li>
+        <li><a class="toc-l1" href="#sec-5"><span>5. Validation &amp; Security</span><span class="toc-tag">Section 5</span></a></li>
+        <li><a class="toc-l1" href="#sec-6"><span>6. Testing &amp; Quality Assurance</span><span class="toc-tag">Section 6</span></a></li>
+        <li><a class="toc-l1" href="#sec-7"><span>7. Development Timeline</span><span class="toc-tag">Section 7</span></a></li>
+        <li><a class="toc-l1" href="#sec-8"><span>8. Reflection &amp; Future Roadmap</span><span class="toc-tag">Section 8</span></a></li>
+        <li><a class="toc-l1" href="#sec-9"><span>9. References</span><span class="toc-tag">Section 9</span></a></li>
+        <li><a class="toc-l1" href="#sec-10"><span>10. Release &amp; Update Changelog (Living Log)</span><span class="toc-tag">Section 10</span></a></li>
+      </ul>
+    </section>
+
+    <div class="page-break"></div>
+
+    <!-- ==================== SECTION 1: OBJECTIVES & SCOPE ==================== -->
+    <section id="sec-1">
+      <h1 class="chapter-title" style="margin-top: 0;">1. Objectives &amp; Scope</h1>
+
+      <h2 class="section-title">1.1 Project Overview</h2>
+      <p>
+        <strong>NexMess</strong> is a production-grade, full-stack Progressive Web Application (PWA) designed to digitise, automate, and streamline the management of shared-living <em>mess</em> (communal dining and apartment) systems common among university students and working professionals in South Asia. The platform eliminates manual meal notebooks, opaque grocery splitting, uncoordinated bazaar (grocery shopping) duties, and fragmented group messaging by consolidating every workflow into a single bilingual (English &amp; Bengali) real-time system.
+      </p>
+      <p>
+        Since its initial MVP release, NexMess has evolved into a resilient multi-tenant platform (<code>v2.24.5</code>) featuring a Warm Sage &amp; Stone Material Design 3 (MD3) theme system, dual-thread AI assistance (<strong>NexMessAI</strong>) with confirm-before-save natural-language action execution, voice-to-bazaar grocery logging, automated monthly ledger archival, client-side vector PDF generation, and hardened database-level security.
+      </p>
+
+      <h2 class="section-title">1.2 Objectives</h2>
+      <ol>
+        <li>
+          <strong>Deliver a scalable full-stack architecture:</strong> Integrate React 19 with TypeScript 5.7, Tailwind CSS v4, Zustand 5 persisted state, Supabase PostgreSQL, real-time WebSocket channels, and Deno Edge Functions.
+        </li>
+        <li>
+          <strong>Implement secure authentication and multi-tenant RBAC:</strong> Support Email/Password signup with verification, Google OAuth 2.0 (PKCE callback), password recovery, one-tap <code>/join/:code</code> invite links, and strict <code>manager</code> vs. <code>member</code> access boundaries.
+        </li>
+        <li>
+          <strong>Provide comprehensive real-time CRUD operations:</strong> Manage daily and guest meals, expenses with compressed receipt uploads, member-confirmed deposits, monthly fixed costs, bazaar schedules, weekly meal routines, group chat messages with reactions, notices, and emergency contacts.
+        </li>
+        <li>
+          <strong>Integrate resilient AI &amp; voice workflows:</strong> Combine multi-tier Google Gemini and OpenRouter routing with Exa/Tavily cached local price lookup to power Shared Mess briefings, Private Personal Action Co-Pilot cards, Voice-to-Bazaar extraction, inline <code>@ai</code> group chat replies, and AI executive summaries inside PDF reports.
+        </li>
+        <li>
+          <strong>Ensure timezone-accurate business rules and defence-in-depth security:</strong> Enforce <code>Asia/Dhaka</code> (<code>UTC+6</code>) meal cut-off locks (10:00 AM lunch, 4:00 PM dinner) at both UI and PostgreSQL trigger levels, Row-Level Security (RLS) on every table and storage bucket, <code>sanitizeAppError()</code> error masking, and strict Content Security Policy (CSP) headers.
+        </li>
+        <li>
+          <strong>Maintain continuous automated testing and release tracking:</strong> Verify every release against Vitest unit suites (154 tests across 25 suites), Playwright E2E smoke tests, GitHub Actions CI, and Sentry/PostHog observability with PII masking.
+        </li>
+      </ol>
+
+      <h2 class="section-title">1.3 Scope</h2>
+      <p>
+        The application covers a complete public and authenticated route ecosystem: Public Landing Page (<code>/</code> with interactive AI sandbox), Invite Redirect (<code>/join/:code</code>), Privacy Policy (<code>/privacy-policy</code>), Terms of Service (<code>/terms-of-service</code>), FAQ (<code>/faq</code>), Login (<code>/login</code>), Registration (<code>/register</code>), Email Verification (<code>/verify-email</code>), Forgot Password (<code>/forgot-password</code>), Update Password (<code>/update-password</code>), PKCE Auth Callback (<code>/auth/callback</code>), Onboarding (<code>/onboarding</code>), Create Mess (<code>/mess/create</code>), Join Mess (<code>/mess/join</code>), Dashboard (<code>/dashboard</code>), Meal Calendar (<code>/meals</code>), Finance Tracker (<code>/finance</code>), Market &amp; Routine (<code>/market</code>), NexMessAI (<code>/nexmess-ai</code>), Group Chat (<code>/chat</code>), Activity Log (<code>/activity</code>), Settings &amp; Member Management (<code>/settings</code>), and a custom 404 page (<code>/404</code>).
+      </p>
+    </section>
+
+    <div class="page-break"></div>
+
+    <!-- ==================== SECTION 2: SYSTEM ARCHITECTURE ==================== -->
+    <section id="sec-2">
+      <h1 class="chapter-title" style="margin-top: 0;">2. System Architecture Diagram</h1>
+      <p>
+        NexMess operates on a three-tier cloud architecture connecting the client-side React 19 PWA with Supabase Backend-as-a-Service (BaaS), serverless Deno Edge Functions, external AI/search providers, and a Row-Level Security (RLS) protected PostgreSQL database.
+      </p>
+
+      <h2 class="section-title" id="sec-2-1">2.1 Three-Tier System Architecture Diagram (v2.24.5)</h2>
+      <div class="diagram-box">
+        <svg viewBox="0 0 920 610" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="NexMess Three-Tier System Architecture Diagram">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#1f4e79"/>
+            </marker>
+            <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#047857"/>
+            </marker>
+          </defs>
+
+          <!-- TIER 1: CLIENT -->
+          <rect x="14" y="10" width="892" height="152" rx="10" fill="#f0f7ff" stroke="#2563eb" stroke-width="1.8"/>
+          <text x="460" y="31" text-anchor="middle" font-size="13" font-weight="700" fill="#1e3a8a">TIER 1: CLIENT PRESENTATION &amp; PWA LAYER (Browser / Mobile / Vercel Edge CDN)</text>
+
+          <rect x="30" y="44" width="166" height="50" rx="6" fill="#ffffff" stroke="#93c5fd" stroke-width="1.2"/>
+          <text x="113" y="65" text-anchor="middle" font-size="11" font-weight="700" fill="#1e293b">React 19 + TS 5.7</text>
+          <text x="113" y="81" text-anchor="middle" font-size="9.5" fill="#475569">Vite Build &bull; Lazy Routes</text>
+
+          <rect x="208" y="44" width="166" height="50" rx="6" fill="#ffffff" stroke="#93c5fd" stroke-width="1.2"/>
+          <text x="291" y="65" text-anchor="middle" font-size="11" font-weight="700" fill="#1e293b">Tailwind CSS v4 &amp; MD3</text>
+          <text x="291" y="81" text-anchor="middle" font-size="9.5" fill="#475569">Inter + Hind Siliguri &bull; i18next</text>
+
+          <rect x="386" y="44" width="166" height="50" rx="6" fill="#ffffff" stroke="#93c5fd" stroke-width="1.2"/>
+          <text x="469" y="65" text-anchor="middle" font-size="11" font-weight="700" fill="#1e293b">Zustand 5 + Zod 4</text>
+          <text x="469" y="81" text-anchor="middle" font-size="9.5" fill="#475569">Auth/Mess/Theme Stores</text>
+
+          <rect x="564" y="44" width="166" height="50" rx="6" fill="#ffffff" stroke="#93c5fd" stroke-width="1.2"/>
+          <text x="647" y="65" text-anchor="middle" font-size="11" font-weight="700" fill="#1e293b">Router v7 &amp; Guards</text>
+          <text x="647" y="81" text-anchor="middle" font-size="9.5" fill="#475569">Auth / Guest / Onboarding</text>
+
+          <rect x="742" y="44" width="148" height="50" rx="6" fill="#ffffff" stroke="#93c5fd" stroke-width="1.2"/>
+          <text x="816" y="65" text-anchor="middle" font-size="11" font-weight="700" fill="#1e293b">Workbox SW (src/sw.ts)</text>
+          <text x="816" y="81" text-anchor="middle" font-size="9.5" fill="#475569">90 Precache &bull; Web Push</text>
+
+          <rect x="30" y="104" width="276" height="44" rx="6" fill="#ffffff" stroke="#93c5fd" stroke-width="1.2"/>
+          <text x="168" y="123" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1e293b">jsPDF + AutoTable &amp; Canvas Compression</text>
+          <text x="168" y="138" text-anchor="middle" font-size="9.2" fill="#475569">Client PDF Ledgers &bull; WebP Image Resize (&lt;5 MB)</text>
+
+          <rect x="320" y="104" width="276" height="44" rx="6" fill="#ffffff" stroke="#93c5fd" stroke-width="1.2"/>
+          <text x="458" y="123" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1e293b">MediaRecorder + SpeechRecognition</text>
+          <text x="458" y="138" text-anchor="middle" font-size="9.2" fill="#475569">Voice-to-Bazaar Capture &bull; Bilingual EN/BN/Banglish</text>
+
+          <rect x="610" y="104" width="280" height="44" rx="6" fill="#ffffff" stroke="#93c5fd" stroke-width="1.2"/>
+          <text x="750" y="123" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1e293b">Sentry 11 + PostHog + Error Masking</text>
+          <text x="750" y="138" text-anchor="middle" font-size="9.2" fill="#475569">PII-Masked Replay &bull; sanitizeAppError() &bull; Strict CSP</text>
+
+          <!-- TRANSPORT ARROWS -->
+          <line x1="250" y1="162" x2="250" y2="196" stroke="#1f4e79" stroke-width="1.8" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+          <line x1="460" y1="162" x2="460" y2="196" stroke="#1f4e79" stroke-width="1.8" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+          <line x1="690" y1="162" x2="690" y2="196" stroke="#1f4e79" stroke-width="1.8" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+          <rect x="362" y="168" width="196" height="20" rx="4" fill="#1f4e79"/>
+          <text x="460" y="182" text-anchor="middle" font-size="9.5" font-weight="700" fill="#ffffff">HTTPS (TLS 1.3) / WSS / JWT Auth</text>
+
+          <!-- TIER 2: SUPABASE & EDGE -->
+          <rect x="14" y="198" width="892" height="198" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+          <text x="460" y="219" text-anchor="middle" font-size="13" font-weight="700" fill="#065f46">TIER 2: SUPABASE BaaS &amp; SERVERLESS EDGE LAYER</text>
+
+          <rect x="30" y="232" width="198" height="72" rx="6" fill="#ffffff" stroke="#6ee7b7" stroke-width="1.2"/>
+          <text x="129" y="250" text-anchor="middle" font-size="11" font-weight="700" fill="#065f46">Supabase Auth</text>
+          <text x="129" y="266" text-anchor="middle" font-size="9.2" fill="#334155">&bull; Email/Password (bcrypt)</text>
+          <text x="129" y="280" text-anchor="middle" font-size="9.2" fill="#334155">&bull; Google OAuth 2.0 + PKCE</text>
+          <text x="129" y="294" text-anchor="middle" font-size="9.2" fill="#334155">&bull; Recovery Token &amp; JWT</text>
+
+          <rect x="240" y="232" width="206" height="72" rx="6" fill="#ffffff" stroke="#6ee7b7" stroke-width="1.2"/>
+          <text x="343" y="250" text-anchor="middle" font-size="11" font-weight="700" fill="#065f46">Supabase Realtime (CDC)</text>
+          <text x="343" y="266" text-anchor="middle" font-size="9.2" fill="#334155">&bull; Postgres Logical Replication</text>
+          <text x="343" y="280" text-anchor="middle" font-size="9.2" fill="#334155">&bull; Meals, Finance, Chat &amp; AI</text>
+          <text x="343" y="294" text-anchor="middle" font-size="9.2" fill="#334155">&bull; Instant Notification Bell</text>
+
+          <rect x="458" y="232" width="206" height="72" rx="6" fill="#ffffff" stroke="#6ee7b7" stroke-width="1.2"/>
+          <text x="561" y="250" text-anchor="middle" font-size="11" font-weight="700" fill="#065f46">Supabase Storage (RLS)</text>
+          <text x="561" y="266" text-anchor="middle" font-size="9.2" fill="#334155">&bull; receipts &amp; chat-media</text>
+          <text x="561" y="280" text-anchor="middle" font-size="9.2" fill="#334155">&bull; avatars (user &amp; mess)</text>
+          <text x="561" y="294" text-anchor="middle" font-size="9.2" fill="#334155">&bull; verifications (private signed)</text>
+
+          <rect x="676" y="232" width="214" height="72" rx="6" fill="#ffffff" stroke="#6ee7b7" stroke-width="1.2"/>
+          <text x="783" y="250" text-anchor="middle" font-size="11" font-weight="700" fill="#065f46">PostgREST &amp; RPC Gateway</text>
+          <text x="783" y="266" text-anchor="middle" font-size="9.2" fill="#334155">&bull; calculate_member_balance</text>
+          <text x="783" y="280" text-anchor="middle" font-size="9.2" fill="#334155">&bull; manager_upsert_meal</text>
+          <text x="783" y="294" text-anchor="middle" font-size="9.2" fill="#334155">&bull; generate_monthly_report</text>
+
+          <rect x="30" y="314" width="568" height="70" rx="6" fill="#ffffff" stroke="#6ee7b7" stroke-width="1.2"/>
+          <text x="314" y="332" text-anchor="middle" font-size="11" font-weight="700" fill="#065f46">Deno Edge Functions (Rate-Limited &amp; Role-Guarded)</text>
+          <text x="314" y="349" text-anchor="middle" font-size="9.4" fill="#334155">market-assistant (v29): Shared/Personal AI, Action Co-Pilot, Voice Bazaar, PDF Summary, @ai Chat, Public Demo</text>
+          <text x="314" y="366" text-anchor="middle" font-size="9.4" fill="#334155">send-push (VAPID Web Push) &bull; morning-reminder (Cron Briefings) &bull; send-feedback-email (Resend/Email)</text>
+
+          <rect x="610" y="314" width="280" height="70" rx="6" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 3"/>
+          <text x="750" y="332" text-anchor="middle" font-size="11" font-weight="700" fill="#1e293b">External AI &amp; Web Search APIs</text>
+          <text x="750" y="349" text-anchor="middle" font-size="9.3" fill="#475569">Gemini (3.5-flash-lite &rarr; 3-flash &rarr; 2.5)</text>
+          <text x="750" y="366" text-anchor="middle" font-size="9.3" fill="#475569">OpenRouter Failover &bull; Exa / Tavily Search</text>
+
+          <!-- DB ARROWS -->
+          <line x1="250" y1="396" x2="250" y2="432" stroke="#047857" stroke-width="1.8" marker-end="url(#arrow-green)" marker-start="url(#arrow-green)"/>
+          <line x1="460" y1="396" x2="460" y2="432" stroke="#047857" stroke-width="1.8" marker-end="url(#arrow-green)" marker-start="url(#arrow-green)"/>
+          <line x1="690" y1="396" x2="690" y2="432" stroke="#047857" stroke-width="1.8" marker-end="url(#arrow-green)" marker-start="url(#arrow-green)"/>
+
+          <!-- TIER 3: DATABASE -->
+          <rect x="14" y="434" width="892" height="164" rx="10" fill="#f8fafc" stroke="#1f4e79" stroke-width="1.8"/>
+          <text x="460" y="455" text-anchor="middle" font-size="13" font-weight="700" fill="#1f4e79">TIER 3: MANAGED POSTGRESQL DATABASE (20 Tables &bull; 100% RLS Protected &bull; Triggers &amp; pg_cron)</text>
+
+          <rect x="30" y="468" width="205" height="72" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+          <text x="132" y="485" text-anchor="middle" font-size="10.2" font-weight="700" fill="#1f4e79">Core Identity &amp; Mess</text>
+          <text x="132" y="502" text-anchor="middle" font-size="9.2" fill="#334155">profiles &bull; messes</text>
+          <text x="132" y="517" text-anchor="middle" font-size="9.2" fill="#334155">mess_members &bull; notices</text>
+          <text x="132" y="532" text-anchor="middle" font-size="9.2" fill="#334155">emergency_contacts</text>
+
+          <rect x="247" y="468" width="205" height="72" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+          <text x="349" y="485" text-anchor="middle" font-size="10.2" font-weight="700" fill="#1f4e79">Meals &amp; Finance Ledger</text>
+          <text x="349" y="502" text-anchor="middle" font-size="9.2" fill="#334155">meals &bull; meal_routines</text>
+          <text x="349" y="517" text-anchor="middle" font-size="9.2" fill="#334155">expenses &bull; deposits</text>
+          <text x="349" y="532" text-anchor="middle" font-size="9.2" fill="#334155">fixed_costs &bull; monthly_reports</text>
+
+          <rect x="464" y="468" width="205" height="72" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+          <text x="566" y="485" text-anchor="middle" font-size="10.2" font-weight="700" fill="#1f4e79">AI, Bazaar &amp; Chat</text>
+          <text x="566" y="502" text-anchor="middle" font-size="9.2" fill="#334155">market_schedules</text>
+          <text x="566" y="517" text-anchor="middle" font-size="9.2" fill="#334155">market_chat_messages &bull; cache</text>
+          <text x="566" y="532" text-anchor="middle" font-size="9.2" fill="#334155">chat_messages &bull; chat_reactions</text>
+
+          <rect x="681" y="468" width="209" height="72" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+          <text x="785" y="485" text-anchor="middle" font-size="10.2" font-weight="700" fill="#1f4e79">Notifications &amp; Logs</text>
+          <text x="785" y="502" text-anchor="middle" font-size="9.2" fill="#334155">notifications &bull; push_subscriptions</text>
+          <text x="785" y="517" text-anchor="middle" font-size="9.2" fill="#334155">bazaar_reminders_log</text>
+          <text x="785" y="532" text-anchor="middle" font-size="9.2" fill="#334155">user_feedback &bull; cron_log</text>
+
+          <rect x="30" y="550" width="860" height="36" rx="5" fill="#edf3f9" stroke="#93c5fd" stroke-width="1"/>
+          <text x="460" y="572" text-anchor="middle" font-size="9.8" font-weight="700" fill="#1f4e79">
+            SQL Triggers &amp; Enforcement: enforce_meal_cutoff() (10:00 / 16:00 Asia/Dhaka) &bull; enforce_deposit_verification() &bull; clean_old_market_messages() &bull; pg_cron Archival
+          </text>
+        </svg>
+      </div>
+      <div class="figure-caption">Figure 1: NexMess Three-Tier System Architecture Diagram (v2.24.5)</div>
+
+      <h2 class="section-title" id="sec-2-2">2.2 Technology Stack Summary</h2>
+      <table class="report-table">
+        <thead>
+          <tr>
+            <th style="width: 19%;">Layer</th>
+            <th style="width: 31%;">Technology</th>
+            <th style="width: 50%;">Purpose &amp; Architectural Role</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Frontend</strong></td>
+            <td>React 19.2, TypeScript 5.7, Vite</td>
+            <td>Component-based SPA with lazy-loaded route splitting, strict type safety, and fast builds.</td>
+          </tr>
+          <tr>
+            <td><strong>Styling &amp; Fonts</strong></td>
+            <td>Tailwind CSS v4, Lucide Icons, Fontsource</td>
+            <td>Warm Sage &amp; Stone MD3 design tokens, dark/light themes, self-hosted Inter, Hind Siliguri &amp; Noto Sans Bengali.</td>
+          </tr>
+          <tr>
+            <td><strong>State &amp; Validation</strong></td>
+            <td>Zustand 5 (persisted), Zod 4</td>
+            <td>Global auth, active mess, and theme stores with <code>localStorage</code> sync plus runtime schema validation.</td>
+          </tr>
+          <tr>
+            <td><strong>Routing &amp; i18n</strong></td>
+            <td>React Router v7, i18next, react-i18next</td>
+            <td>Protected SPA routing (<code>AuthGuard</code>, <code>GuestGuard</code>, <code>OnboardingGuard</code>) and 100% EN/BN localization.</td>
+          </tr>
+          <tr>
+            <td><strong>Backend &amp; DB</strong></td>
+            <td>Supabase (PostgreSQL, Auth, Realtime, Storage)</td>
+            <td>Managed BaaS with Row-Level Security (RLS), CDC real-time subscriptions, triggers, and RPCs.</td>
+          </tr>
+          <tr>
+            <td><strong>Serverless &amp; AI</strong></td>
+            <td>Supabase Deno Edge Functions, Gemini, OpenRouter, Exa/Tavily</td>
+            <td>Multi-tier resilient AI routing (<code>market-assistant</code> v29), multimodal voice parsing, cached live price search, VAPID push, and scheduled briefings.</td>
+          </tr>
+          <tr>
+            <td><strong>PWA &amp; Push</strong></td>
+            <td>Vite PWA Plugin, Workbox (<code>src/sw.ts</code>), Web Push API</td>
+            <td>Installable offline-capable PWA (90 precache entries) with background push click routing.</td>
+          </tr>
+          <tr>
+            <td><strong>PDF &amp; Motion</strong></td>
+            <td>jsPDF 4, jspdf-autotable 5, Framer Motion 12</td>
+            <td>Client-side vector PDF finance/meal statements with AI executive summaries and smooth UI motion.</td>
+          </tr>
+          <tr>
+            <td><strong>Observability &amp; QA</strong></td>
+            <td>Sentry 11, PostHog, Vitest, Playwright, GitHub Actions</td>
+            <td>PII-masked crash reporting, analytics, 154 unit tests, E2E smoke tests, and Node 24 CI pipeline.</td>
+          </tr>
+          <tr>
+            <td><strong>Hosting &amp; VCS</strong></td>
+            <td>Vercel (Edge CDN + Security Headers), Git + GitHub</td>
+            <td>Production hosting at <code>nexmess.shop</code> with strict CSP, HSTS, SPA rewrites, and SemVer Git workflow.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <div class="page-break"></div>
+
+    <!-- ==================== SECTION 3: DATABASE SCHEMA & ER DIAGRAM ==================== -->
+    <section id="sec-3">
+      <h1 class="chapter-title" style="margin-top: 0;">3. Database Schema &amp; ER Diagram</h1>
+      <p>
+        NexMess uses a managed PostgreSQL database on Supabase containing <strong>20 tables</strong> in the <code>public</code> schema plus <strong>4 RLS-protected Storage buckets</strong>. Every table enforces Row-Level Security (RLS) policies, foreign key referential integrity, and database-level triggers for timezone-aware business logic and thread retention.
+      </p>
+
+      <h2 class="section-title" id="sec-3-1">3.1 Entity-Relationship (ER) Diagram</h2>
+      <div class="diagram-box">
+        <svg viewBox="0 0 920 715" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="NexMess Entity Relationship Diagram">
+          <defs>
+            <marker id="fk" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+            </marker>
+          </defs>
+
+          <!-- Relationship connectors (drawn behind entity boxes) -->
+          <g stroke="#64748b" stroke-width="1.2" fill="none">
+            <!-- profiles <-> messes / mess_members -->
+            <path d="M 195 62 L 350 62" marker-end="url(#fk)"/>
+            <path d="M 555 62 L 690 62" marker-end="url(#fk)"/>
+            <path d="M 195 95 C 260 95, 620 125, 690 95" stroke-dasharray="3 2"/>
+            <!-- messes hub vertical bus -->
+            <line x1="452" y1="138" x2="452" y2="668"/>
+            <!-- horizontal branches to rows -->
+            <line x1="195" y1="210" x2="452" y2="210"/>
+            <line x1="452" y1="210" x2="700" y2="210"/>
+            <line x1="195" y1="335" x2="452" y2="335"/>
+            <line x1="452" y1="335" x2="700" y2="335"/>
+            <line x1="195" y1="458" x2="452" y2="458"/>
+            <line x1="452" y1="458" x2="700" y2="458"/>
+            <line x1="195" y1="578" x2="452" y2="578"/>
+            <line x1="452" y1="578" x2="700" y2="578"/>
+            <!-- chat_messages -> chat_reactions -->
+            <path d="M 355 568 L 355 604" marker-end="url(#fk)"/>
+          </g>
+
+          <!-- ROW 1: Core Identity -->
+          <g font-family="Calibri, Segoe UI, Arial, sans-serif">
+            <!-- profiles -->
+            <rect x="16" y="14" width="180" height="124" rx="5" fill="#fff" stroke="#1f4e79" stroke-width="1.5"/>
+            <rect x="16" y="14" width="180" height="22" rx="4" fill="#1f4e79"/>
+            <text x="106" y="29" text-anchor="middle" font-size="10.5" font-weight="700" fill="#fff">profiles</text>
+            <text x="24" y="50" font-size="9" fill="#1e293b"><tspan font-weight="700">PK</tspan> id (uuid &rarr; auth.users)</text>
+            <text x="24" y="63" font-size="9" fill="#334155">username, avatar_url</text>
+            <text x="24" y="76" font-size="9" fill="#334155">is_verified, contact_no</text>
+            <text x="24" y="89" font-size="9" fill="#334155">verification_doc_type/no/url</text>
+            <text x="24" y="102" font-size="9" fill="#334155">emergency_contact_no</text>
+            <text x="24" y="115" font-size="9" fill="#334155">deleted_at, updated_at</text>
+
+            <!-- messes -->
+            <rect x="350" y="14" width="205" height="124" rx="5" fill="#fff" stroke="#1f4e79" stroke-width="1.5"/>
+            <rect x="350" y="14" width="205" height="22" rx="4" fill="#1f4e79"/>
+            <text x="452" y="29" text-anchor="middle" font-size="10.5" font-weight="700" fill="#fff">messes</text>
+            <text x="358" y="50" font-size="9" fill="#1e293b"><tspan font-weight="700">PK</tspan> id (uuid)</text>
+            <text x="358" y="63" font-size="9" fill="#334155">name, unique_code (UNIQUE)</text>
+            <text x="358" y="76" font-size="9" fill="#334155"><tspan font-weight="700">FK</tspan> manager_id &rarr; profiles.id</text>
+            <text x="358" y="89" font-size="9" fill="#334155">location, rules_and_info</text>
+            <text x="358" y="102" font-size="9" fill="#334155">max_members, is_active</text>
+            <text x="358" y="115" font-size="9" fill="#334155">avatar_url, public_info, created_at</text>
+
+            <!-- mess_members -->
+            <rect x="690" y="14" width="214" height="124" rx="5" fill="#fff" stroke="#1f4e79" stroke-width="1.5"/>
+            <rect x="690" y="14" width="214" height="22" rx="4" fill="#1f4e79"/>
+            <text x="797" y="29" text-anchor="middle" font-size="10.5" font-weight="700" fill="#fff">mess_members</text>
+            <text x="698" y="50" font-size="9" fill="#1e293b"><tspan font-weight="700">PK/FK</tspan> mess_id &rarr; messes.id</text>
+            <text x="698" y="63" font-size="9" fill="#1e293b"><tspan font-weight="700">PK/FK</tspan> user_id &rarr; profiles.id</text>
+            <text x="698" y="76" font-size="9" fill="#334155">role ('manager' | 'member')</text>
+            <text x="698" y="89" font-size="9" fill="#334155">status ('pending'|'approved'|'left')</text>
+            <text x="698" y="102" font-size="9" fill="#334155">joined_at, left_at</text>
+            <text x="698" y="115" font-size="9" fill="#64748b">UNIQUE (user_id, mess_id)</text>
+
+            <!-- ROW 2: Meals & Finance Core -->
+            <!-- meals -->
+            <rect x="16" y="158" width="180" height="104" rx="5" fill="#fff" stroke="#0f766e" stroke-width="1.4"/>
+            <rect x="16" y="158" width="180" height="21" rx="4" fill="#0f766e"/>
+            <text x="106" y="172" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">meals</text>
+            <text x="24" y="192" font-size="9"><tspan font-weight="700">PK</tspan> id (uuid)</text>
+            <text x="24" y="205" font-size="9"><tspan font-weight="700">FK</tspan> user_id, mess_id</text>
+            <text x="24" y="218" font-size="9">date (DATE), lunch, dinner</text>
+            <text x="24" y="231" font-size="9">guest_lunch, guest_dinner</text>
+            <text x="24" y="244" font-size="8.6" fill="#64748b">UNIQUE(user_id,mess_id,date)+Trigger</text>
+
+            <!-- expenses -->
+            <rect x="236" y="158" width="186" height="104" rx="5" fill="#fff" stroke="#0f766e" stroke-width="1.4"/>
+            <rect x="236" y="158" width="186" height="21" rx="4" fill="#0f766e"/>
+            <text x="329" y="172" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">expenses</text>
+            <text x="244" y="192" font-size="9"><tspan font-weight="700">PK</tspan> id (uuid)</text>
+            <text x="244" y="205" font-size="9"><tspan font-weight="700">FK</tspan> mess_id, created_by</text>
+            <text x="244" y="218" font-size="9">amount, category, expense_type</text>
+            <text x="244" y="231" font-size="9">description, receipt_url</text>
+            <text x="244" y="244" font-size="9">date, created_at</text>
+
+            <!-- deposits -->
+            <rect x="486" y="158" width="190" height="104" rx="5" fill="#fff" stroke="#0f766e" stroke-width="1.4"/>
+            <rect x="486" y="158" width="190" height="21" rx="4" fill="#0f766e"/>
+            <text x="581" y="172" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">deposits</text>
+            <text x="494" y="192" font-size="9"><tspan font-weight="700">PK</tspan> id (uuid)</text>
+            <text x="494" y="205" font-size="9"><tspan font-weight="700">FK</tspan> mess_id, user_id, verified_by</text>
+            <text x="494" y="218" font-size="9">amount, verified (BOOL)</text>
+            <text x="494" y="231" font-size="9">date, note, created_at</text>
+            <text x="494" y="244" font-size="8.6" fill="#64748b">Trigger: enforce_deposit_verification</text>
+
+            <!-- fixed_costs -->
+            <rect x="700" y="158" width="204" height="104" rx="5" fill="#fff" stroke="#0f766e" stroke-width="1.4"/>
+            <rect x="700" y="158" width="204" height="21" rx="4" fill="#0f766e"/>
+            <text x="802" y="172" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">fixed_costs</text>
+            <text x="708" y="192" font-size="9"><tspan font-weight="700">PK</tspan> id (uuid)</text>
+            <text x="708" y="205" font-size="9"><tspan font-weight="700">FK</tspan> mess_id, created_by</text>
+            <text x="708" y="218" font-size="9">category, label, amount</text>
+            <text x="708" y="231" font-size="9">month (YYYY-MM), is_paid</text>
+            <text x="708" y="244" font-size="9">created_at</text>
+
+            <!-- ROW 3: Operations & Archives -->
+            <!-- market_schedules -->
+            <rect x="16" y="282" width="180" height="98" rx="5" fill="#fff" stroke="#334155" stroke-width="1.3"/>
+            <rect x="16" y="282" width="180" height="21" rx="4" fill="#334155"/>
+            <text x="106" y="296" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">market_schedules</text>
+            <text x="24" y="316" font-size="9"><tspan font-weight="700">PK</tspan> id (uuid)</text>
+            <text x="24" y="329" font-size="9"><tspan font-weight="700">FK</tspan> mess_id, user_id</text>
+            <text x="24" y="342" font-size="9">assigned_date (DATE)</text>
+            <text x="24" y="355" font-size="8.6" fill="#64748b">7-day Bazaar Roster</text>
+
+            <!-- meal_routines -->
+            <rect x="236" y="282" width="186" height="98" rx="5" fill="#fff" stroke="#334155" stroke-width="1.3"/>
+            <rect x="236" y="282" width="186" height="21" rx="4" fill="#334155"/>
+            <text x="329" y="296" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">meal_routines</text>
+            <text x="244" y="316" font-size="9"><tspan font-weight="700">PK</tspan> id (uuid)</text>
+            <text x="244" y="329" font-size="9"><tspan font-weight="700">FK</tspan> mess_id, updated_by</text>
+            <text x="244" y="342" font-size="9">day_of_week (0..6), lunch, dinner</text>
+            <text x="244" y="355" font-size="8.6" fill="#64748b">UNIQUE(mess_id, day_of_week)</text>
+
+            <!-- notices -->
+            <rect x="486" y="282" width="190" height="98" rx="5" fill="#fff" stroke="#334155" stroke-width="1.3"/>
+            <rect x="486" y="282" width="190" height="21" rx="4" fill="#334155"/>
+            <text x="581" y="296" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">notices</text>
+            <text x="494" y="316" font-size="9"><tspan font-weight="700">PK</tspan> id (uuid)</text>
+            <text x="494" y="329" font-size="9"><tspan font-weight="700">FK</tspan> mess_id, created_by</text>
+            <text x="494" y="342" font-size="9">message, is_active (BOOL)</text>
+            <text x="494" y="355" font-size="8.6" fill="#64748b">Insert-before-deactivate safe</text>
+
+            <!-- emergency_contacts -->
+            <rect x="700" y="282" width="204" height="98" rx="5" fill="#fff" stroke="#334155" stroke-width="1.3"/>
+            <rect x="700" y="282" width="204" height="21" rx="4" fill="#334155"/>
+            <text x="802" y="296" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">emergency_contacts</text>
+            <text x="708" y="316" font-size="9"><tspan font-weight="700">PK</tspan> id (uuid)</text>
+            <text x="708" y="329" font-size="9"><tspan font-weight="700">FK</tspan> mess_id &rarr; messes.id</text>
+            <text x="708" y="342" font-size="9">name, phone, created_at</text>
+            <text x="708" y="355" font-size="8.6" fill="#64748b">Manager-managed footer list</text>
+
+            <!-- ROW 4: AI & Reporting -->
+            <!-- market_chat_messages -->
+            <rect x="16" y="402" width="202" height="108" rx="5" fill="#fff" stroke="#2563eb" stroke-width="1.4"/>
+            <rect x="16" y="402" width="202" height="21" rx="4" fill="#2563eb"/>
+            <text x="117" y="416" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">market_chat_messages</text>
+            <text x="24" y="436" font-size="9"><tspan font-weight="700">PK</tspan> id (uuid)</text>
+            <text x="24" y="449" font-size="9"><tspan font-weight="700">FK</tspan> mess_id, sender_id, owner_id</text>
+            <text x="24" y="462" font-size="9">visibility ('shared' | 'personal')</text>
+            <text x="24" y="475" font-size="9">text, is_ai, is_daily_update</text>
+            <text x="24" y="488" font-size="8.5" fill="#64748b">Per-thread 20-row prune trigger</text>
+
+            <!-- market_price_cache -->
+            <rect x="236" y="402" width="186" height="108" rx="5" fill="#fff" stroke="#2563eb" stroke-width="1.4"/>
+            <rect x="236" y="402" width="186" height="21" rx="4" fill="#2563eb"/>
+            <text x="329" y="416" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">market_price_cache</text>
+            <text x="244" y="436" font-size="9"><tspan font-weight="700">PK</tspan> cache_key (text)</text>
+            <text x="244" y="449" font-size="9">location, query, provider</text>
+            <text x="244" y="462" font-size="9">summary, expires_at</text>
+            <text x="244" y="475" font-size="8.5" fill="#64748b">service_role only (6h TTL)</text>
+
+            <!-- monthly_reports -->
+            <rect x="486" y="402" width="190" height="108" rx="5" fill="#fff" stroke="#2563eb" stroke-width="1.4"/>
+            <rect x="486" y="402" width="190" height="21" rx="4" fill="#2563eb"/>
+            <text x="581" y="416" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">monthly_reports</text>
+            <text x="494" y="436" font-size="9"><tspan font-weight="700">PK</tspan> id (uuid)</text>
+            <text x="494" y="449" font-size="9"><tspan font-weight="700">FK</tspan> mess_id &rarr; messes.id</text>
+            <text x="494" y="462" font-size="9">month, generated_by, summary</text>
+            <text x="494" y="475" font-size="8.5" fill="#64748b">UNIQUE(mess_id, month) + JSONB</text>
+
+            <!-- bazaar_reminders_log -->
+            <rect x="700" y="402" width="204" height="108" rx="5" fill="#fff" stroke="#2563eb" stroke-width="1.4"/>
+            <rect x="700" y="402" width="204" height="21" rx="4" fill="#2563eb"/>
+            <text x="802" y="416" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">bazaar_reminders_log</text>
+            <text x="708" y="436" font-size="9"><tspan font-weight="700">PK</tspan> id (uuid)</text>
+            <text x="708" y="449" font-size="9"><tspan font-weight="700">FK</tspan> mess_id, sent_to</text>
+            <text x="708" y="462" font-size="9">assigned_date, sent_at</text>
+            <text x="708" y="475" font-size="8.5" fill="#64748b">UNIQUE(mess_id, assigned_date)</text>
+
+            <!-- ROW 5: Chat & Notifications -->
+            <!-- chat_messages -->
+            <rect x="16" y="528" width="180" height="92" rx="5" fill="#fff" stroke="#475569" stroke-width="1.3"/>
+            <rect x="16" y="528" width="180" height="21" rx="4" fill="#475569"/>
+            <text x="106" y="542" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">chat_messages</text>
+            <text x="24" y="562" font-size="9"><tspan font-weight="700">PK</tspan> id (uuid)</text>
+            <text x="24" y="575" font-size="9"><tspan font-weight="700">FK</tspan> mess_id, sender_id (NULL=AI)</text>
+            <text x="24" y="588" font-size="9">text (&le;2000), message_type</text>
+            <text x="24" y="601" font-size="8.5" fill="#64748b">text | image | system (@ai)</text>
+
+            <!-- chat_reactions -->
+            <rect x="236" y="604" width="186" height="88" rx="5" fill="#fff" stroke="#475569" stroke-width="1.3"/>
+            <rect x="236" y="604" width="186" height="21" rx="4" fill="#475569"/>
+            <text x="329" y="618" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">chat_reactions</text>
+            <text x="244" y="638" font-size="9"><tspan font-weight="700">PK</tspan> id (uuid)</text>
+            <text x="244" y="651" font-size="9"><tspan font-weight="700">FK</tspan> message_id, user_id</text>
+            <text x="244" y="664" font-size="9">emoji, created_at</text>
+            <text x="244" y="677" font-size="8.5" fill="#64748b">UNIQUE(message_id,user_id,emoji)</text>
+
+            <!-- notifications -->
+            <rect x="486" y="528" width="190" height="92" rx="5" fill="#fff" stroke="#475569" stroke-width="1.3"/>
+            <rect x="486" y="528" width="190" height="21" rx="4" fill="#475569"/>
+            <text x="581" y="542" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">notifications</text>
+            <text x="494" y="562" font-size="9"><tspan font-weight="700">PK</tspan> id (uuid)</text>
+            <text x="494" y="575" font-size="9"><tspan font-weight="700">FK</tspan> user_id, mess_id</text>
+            <text x="494" y="588" font-size="9">type, title, body, url, is_read</text>
+            <text x="494" y="601" font-size="8.5" fill="#64748b">metadata (jsonb), created_at</text>
+
+            <!-- push_subscriptions -->
+            <rect x="700" y="528" width="204" height="92" rx="5" fill="#fff" stroke="#475569" stroke-width="1.3"/>
+            <rect x="700" y="528" width="204" height="21" rx="4" fill="#475569"/>
+            <text x="802" y="542" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">push_subscriptions</text>
+            <text x="708" y="562" font-size="9"><tspan font-weight="700">PK</tspan> id (uuid)</text>
+            <text x="708" y="575" font-size="9"><tspan font-weight="700">FK</tspan> user_id &rarr; profiles.id</text>
+            <text x="708" y="588" font-size="9">endpoint, p256dh, auth</text>
+            <text x="708" y="601" font-size="8.5" fill="#64748b">VAPID Web Push keys</text>
+
+            <!-- Auxiliary tables bar -->
+            <rect x="486" y="636" width="418" height="56" rx="5" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 3"/>
+            <text x="695" y="655" text-anchor="middle" font-size="9.8" font-weight="700" fill="#1e293b">Auxiliary Operational &amp; Storage Entities</text>
+            <text x="695" y="670" text-anchor="middle" font-size="9" fill="#475569">user_feedback (anon/auth insert-only) &bull; monthly_reports_cron_log (PK: month)</text>
+            <text x="695" y="683" text-anchor="middle" font-size="9" fill="#475569">Storage Buckets: receipts &bull; avatars &bull; chat-media &bull; verifications (private signed URLs)</text>
+          </g>
+        </svg>
+      </div>
+      <div class="figure-caption">Figure 2: NexMess Entity-Relationship (ER) Diagram &mdash; 20 Public Tables &amp; 4 Storage Buckets with RLS</div>
+
+      <h2 class="section-title" id="sec-3-2">3.2 Table Definitions &amp; Keys</h2>
+      <table class="report-table">
+        <thead>
+          <tr>
+            <th style="width: 21%;">Table Name</th>
+            <th style="width: 13%;">Primary Key</th>
+            <th style="width: 28%;">Foreign Keys</th>
+            <th style="width: 38%;">Notable Constraints &amp; Behaviour</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>profiles</code></td>
+            <td><code>id</code> (uuid)</td>
+            <td><code>id &rarr; auth.users.id</code></td>
+            <td>Auto-created on signup via trigger; holds <code>is_verified</code>, NID/birth doc fields, <code>deleted_at</code>.</td>
+          </tr>
+          <tr>
+            <td><code>messes</code></td>
+            <td><code>id</code> (uuid)</td>
+            <td><code>manager_id &rarr; profiles.id</code></td>
+            <td><code>unique_code</code> is <code>UNIQUE</code> (CSPRNG <code>NEX-XXXX</code>); holds <code>location</code>, <code>max_members</code>, <code>avatar_url</code>.</td>
+          </tr>
+          <tr>
+            <td><code>mess_members</code></td>
+            <td><code>(mess_id, user_id)</code></td>
+            <td><code>user_id &rarr; profiles.id</code>, <code>mess_id &rarr; messes.id</code></td>
+            <td><code>UNIQUE(user_id, mess_id)</code>; <code>role</code> (<code>manager</code>/<code>member</code>); <code>status</code> (<code>pending</code>/<code>approved</code>/<code>left</code>); <code>left_at</code>.</td>
+          </tr>
+          <tr>
+            <td><code>meals</code></td>
+            <td><code>id</code> (uuid)</td>
+            <td><code>user_id &rarr; profiles.id</code>, <code>mess_id &rarr; messes.id</code></td>
+            <td><code>UNIQUE(user_id, mess_id, date)</code>; trigger enforces 10:00 AM / 4:00 PM Asia/Dhaka cut-offs.</td>
+          </tr>
+          <tr>
+            <td><code>expenses</code></td>
+            <td><code>id</code> (uuid)</td>
+            <td><code>mess_id &rarr; messes.id</code>, <code>created_by &rarr; profiles.id</code></td>
+            <td><code>expense_type</code> (<code>bazaar</code>, <code>fixed</code>, <code>other</code>); optional <code>receipt_url</code> in <code>receipts</code> bucket.</td>
+          </tr>
+          <tr>
+            <td><code>deposits</code></td>
+            <td><code>id</code> (uuid)</td>
+            <td><code>user_id</code>, <code>mess_id</code>, <code>verified_by &rarr; profiles.id</code></td>
+            <td>Supports member confirmation &amp; manager verification; trigger enforces verification integrity.</td>
+          </tr>
+          <tr>
+            <td><code>fixed_costs</code></td>
+            <td><code>id</code> (uuid)</td>
+            <td><code>mess_id &rarr; messes.id</code>, <code>created_by &rarr; profiles.id</code></td>
+            <td>Month scoped (<code>YYYY-MM</code>); categories (Rent, Utilities, Maid, Internet, Gas, Other); <code>is_paid</code> lock.</td>
+          </tr>
+          <tr>
+            <td><code>market_schedules</code></td>
+            <td><code>id</code> (uuid)</td>
+            <td><code>mess_id &rarr; messes.id</code>, <code>user_id &rarr; profiles.id</code></td>
+            <td>Date-based bazaar duty roster supporting manual multi-date assignment and 7-day auto-rotation.</td>
+          </tr>
+          <tr>
+            <td><code>meal_routines</code></td>
+            <td><code>id</code> (uuid)</td>
+            <td><code>mess_id &rarr; messes.id</code>, <code>updated_by &rarr; profiles.id</code></td>
+            <td><code>UNIQUE(mess_id, day_of_week)</code> where <code>0 = Sat</code> to <code>6 = Fri</code>.</td>
+          </tr>
+          <tr>
+            <td><code>notices</code></td>
+            <td><code>id</code> (uuid)</td>
+            <td><code>mess_id &rarr; messes.id</code>, <code>created_by &rarr; profiles.id</code></td>
+            <td>One active pinned notice per mess; insert-before-deactivate atomicity prevents lost notices.</td>
+          </tr>
+          <tr>
+            <td><code>emergency_contacts</code></td>
+            <td><code>id</code> (uuid)</td>
+            <td><code>mess_id &rarr; messes.id</code></td>
+            <td>Name and phone number; manager-only creation/deletion, readable by all approved mess members.</td>
+          </tr>
+          <tr>
+            <td><code>chat_messages</code></td>
+            <td><code>id</code> (uuid)</td>
+            <td><code>mess_id &rarr; messes.id</code>, <code>sender_id &rarr; profiles.id</code></td>
+            <td>Max 2000 chars; <code>message_type</code> (<code>text</code>/<code>image</code>/<code>system</code>); <code>sender_id = NULL</code> for <code>@ai</code> system replies.</td>
+          </tr>
+          <tr>
+            <td><code>chat_reactions</code></td>
+            <td><code>id</code> (uuid)</td>
+            <td><code>message_id &rarr; chat_messages.id</code>, <code>user_id &rarr; profiles.id</code></td>
+            <td><code>UNIQUE(message_id, user_id, emoji)</code>; Realtime enabled for live emoji toggles.</td>
+          </tr>
+          <tr>
+            <td><code>market_chat_messages</code></td>
+            <td><code>id</code> (uuid)</td>
+            <td><code>mess_id</code>, <code>sender_id</code>, <code>owner_id &rarr; profiles.id</code></td>
+            <td>Dual-thread <code>visibility</code> (<code>shared</code>/<code>personal</code>); <code>CHECK</code> enforces scope &amp; blocks client <code>is_ai</code> spoofing; 20-row per-thread prune trigger.</td>
+          </tr>
+          <tr>
+            <td><code>market_price_cache</code></td>
+            <td><code>cache_key</code> (text)</td>
+            <td><em>None (standalone cache)</em></td>
+            <td>6-hour TTL local bazaar search cache; <code>REVOKE ALL</code> from public/auth, <code>service_role</code> only.</td>
+          </tr>
+          <tr>
+            <td><code>bazaar_reminders_log</code></td>
+            <td><code>id</code> (uuid)</td>
+            <td><code>mess_id &rarr; messes.id</code>, <code>sent_to &rarr; profiles.id</code></td>
+            <td><code>UNIQUE(mess_id, assigned_date)</code> prevents duplicate morning bazaar push reminders.</td>
+          </tr>
+          <tr>
+            <td><code>monthly_reports</code></td>
+            <td><code>id</code> (uuid)</td>
+            <td><code>mess_id &rarr; messes.id</code></td>
+            <td><code>UNIQUE(mess_id, month)</code>; stores JSONB financial archive &amp; cached <code>aiSummary</code>; manager-only read.</td>
+          </tr>
+          <tr>
+            <td><code>monthly_reports_cron_log</code></td>
+            <td><code>month</code> (text)</td>
+            <td><em>None</em></td>
+            <td>Tracks automated <code>pg_cron</code> monthly archival runs (<code>mess_count</code>, <code>ran_at</code>).</td>
+          </tr>
+          <tr>
+            <td><code>notifications</code></td>
+            <td><code>id</code> (uuid)</td>
+            <td><code>user_id &rarr; profiles.id</code>, <code>mess_id &rarr; messes.id</code></td>
+            <td>In-app notification feed with <code>type</code>, <code>url</code>, <code>metadata</code> JSONB, and <code>is_read</code> state.</td>
+          </tr>
+          <tr>
+            <td><code>push_subscriptions</code></td>
+            <td><code>id</code> (uuid)</td>
+            <td><code>user_id &rarr; profiles.id</code></td>
+            <td>Stores VAPID Web Push <code>endpoint</code>, <code>p256dh</code>, and <code>auth</code> secrets scoped per user.</td>
+          </tr>
+          <tr>
+            <td><code>user_feedback</code></td>
+            <td><code>id</code> (uuid)</td>
+            <td><em>None</em></td>
+            <td>Insert-only RLS for anonymous &amp; authenticated support submissions; zero public read access.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2 class="section-title" id="sec-3-3">3.3 Key Stored Procedures (RPC) &amp; Database Triggers</h2>
+      <ul>
+        <li><code>calculate_member_balance(p_user_id, p_mess_id, p_month)</code> &mdash; Computes each member&rsquo;s total meals, individual meal cost, fixed-cost share, total deposits, live meal rate, and net balance for a given month (accounting for <code>Asia/Dhaka</code> month bounds and active/departed member rules).</li>
+        <li><code>manager_upsert_meal(...)</code> &mdash; A <code>SECURITY DEFINER</code> function allowing managers to override a member&rsquo;s meal entry after cut-off. Verifies caller manager status inside the function body and sets transaction-local <code>app.bypass_meal_cutoff = 'on'</code>.</li>
+        <li><code>find_mess_by_code(p_code)</code> &amp; <code>has_mess_capacity(p_mess_id)</code> &mdash; Hardened <code>SECURITY DEFINER</code> lookup RPCs that return minimal mess join metadata without exposing full <code>messes</code> rows to non-members.</li>
+        <li><code>generate_monthly_report(p_mess_id, p_month)</code> &amp; <code>archive_monthly_report(...)</code> &mdash; Compiles month-end financial snapshots into <code>monthly_reports</code> JSONB (invoked manually by managers or automatically via <code>pg_cron</code>).</li>
+        <li><code>manager_verify_member(...)</code> &mdash; Manager authorization RPC for verifying member identity profiles.</li>
+        <li><strong>Core Triggers:</strong> <code>enforce_meal_cutoff()</code> (10:00 AM lunch / 4:00 PM dinner BST enforcement), <code>enforce_deposit_verification()</code>, <code>clean_old_market_messages()</code> (independent 20-row retention per Shared Mess thread and per Personal thread), and notification triggers (<code>tr_send_push_notification</code>, bazaar assignment/removal, expense added, deposit deleted, join request).</li>
+      </ul>
+
+      <h2 class="section-title" id="sec-3-4">3.4 Storage Buckets &amp; Policies</h2>
+      <ul>
+        <li><code>receipts</code> &mdash; Expense receipt photos uploaded as compressed WebP/images (&lt;5 MB), scoped by mess membership RLS.</li>
+        <li><code>avatars</code> &mdash; Profile avatars and mess workspace avatars with user/manager upload policies.</li>
+        <li><code>chat-media</code> &mdash; Compressed images shared in Group Chat, scoped to approved mess members.</li>
+        <li><code>verifications</code> &mdash; Private bucket for identity verification documents (NID/birth certificate), accessed exclusively via short-lived signed URLs and restricted so managers of a former mess (<code>status = 'left'</code>) cannot view or sign departed members&rsquo; files (<code>fix_verification_rls_v2_24.sql</code>).</li>
+      </ul>
+    </section>
+
+    <div class="page-break"></div>
+
+    <!-- ==================== SECTION 4: APPLICATION FEATURES ==================== -->
+    <section id="sec-4">
+      <h1 class="chapter-title" style="margin-top: 0;">4. Application Features &amp; Screenshot Placeholders</h1>
+      <p>
+        This section documents every functional module in NexMess as of <code>v2.24.5</code>, detailing user interaction, technical implementation, and frontend&ndash;backend data flow. Each module includes empty, print-ready bordered frames matching desktop and mobile viewports (and Manager vs. Member perspectives where applicable) for inserting updated screenshots.
+      </p>
+
+      <!-- 4.1 Landing & Public -->
+      <h2 class="section-title" id="sec-4-1">4.1 Public Landing Page, Live AI Sandbox, FAQ &amp; Legal Pages</h2>
+      <p>
+        The Public Landing Page (<code>LandingPage.tsx</code>) introduces NexMess to prospective users with a Warm Sage &amp; Stone hero section, interactive dashboard preview (<code>HeroDashboardPreview.tsx</code>), bilingual EN/BN switcher, feature breakdown, and an embedded <strong>Try NexMessAI</strong> sandbox (<code>TryNexMessAIWidget.tsx</code>). Guests can test NexMessAI against three Dhaka sample mess presets or quick prompts using read-only <code>market_price_cache</code> lookups protected by per-IP and global sliding-window rate limiting. Dedicated routes for <code>/faq</code>, <code>/privacy-policy</code>, <code>/terms-of-service</code>, and <code>/404</code> support SEO indexing and transparency.
+      </p>
+      <div class="screenshot-pair">
+        <div class="screenshot-slot">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Mobile View</span>
+            <div class="slot-title">Fig 4.1a &mdash; Landing Page</div>
+            <div class="slot-hint">Insert 390&times;844 mobile screenshot here.<br/><code>&lt;!-- &lt;img src="screenshots/01_landing_mobile.png" alt="Landing Mobile" /&gt; --&gt;</code></div>
+          </div>
+        </div>
+        <div class="screenshot-slot">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Desktop View</span>
+            <div class="slot-title">Fig 4.1b &mdash; Landing Page &amp; Try NexMessAI Sandbox</div>
+            <div class="slot-hint">Insert 1440&times;900 desktop screenshot here (Hero + TryNexMessAIWidget).<br/><code>&lt;!-- &lt;img src="screenshots/01_landing_desktop.png" alt="Landing Desktop" /&gt; --&gt;</code></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4.2 Registration -->
+      <h2 class="section-title" id="sec-4-2">4.2 User Registration &amp; Email Verification</h2>
+      <p>
+        The Registration page (<code>RegisterPage.tsx</code>) uses a responsive split-screen layout (<code>AuthLayout.tsx</code>): desktop renders NexMess branding on the left and the signup form on the right, collapsing cleanly on mobile. It collects username, email, and password (validated with Zod &amp; HTML5 constraints) and calls <code>supabase.auth.signUp()</code>, triggering <code>handle_new_user()</code> to create the corresponding <code>profiles</code> row. Generic anti-enumeration feedback protects account privacy before redirecting to <code>/verify-email</code>. Google OAuth 2.0 single sign-on is available directly via <code>supabase.auth.signInWithOAuth()</code>, and any pending <code>/join/:code</code> invite token is preserved across signup.
+      </p>
+      <div class="screenshot-pair">
+        <div class="screenshot-slot compact">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Mobile View</span>
+            <div class="slot-title">Fig 4.2a &mdash; Registration</div>
+            <div class="slot-hint">Insert mobile signup screenshot.</div>
+          </div>
+        </div>
+        <div class="screenshot-slot compact">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Desktop View</span>
+            <div class="slot-title">Fig 4.2b &mdash; Registration &amp; Verify Email</div>
+            <div class="slot-hint">Insert desktop signup / verify-email screenshot.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4.3 Login & OAuth -->
+      <h2 class="section-title" id="sec-4-3">4.3 User Login &amp; Google OAuth</h2>
+      <p>
+        The Login page (<code>LoginPage.tsx</code>) maintains visual parity with Registration and supports email/password login via <code>supabase.auth.signInWithPassword()</code> as well as Google OAuth 2.0 routed through PKCE callback handling (<code>AuthCallbackPage.tsx</code>, with sanitized <code>next</code> redirect checks). Route protection is enforced by <code>AuthGuard</code>, <code>GuestGuard</code>, and <code>OnboardingGuard</code> components in <code>src/guards/AuthGuard.tsx</code>.
+      </p>
+      <div class="screenshot-pair">
+        <div class="screenshot-slot compact">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Mobile View</span>
+            <div class="slot-title">Fig 4.3a &mdash; Login</div>
+            <div class="slot-hint">Insert mobile login screenshot.</div>
+          </div>
+        </div>
+        <div class="screenshot-slot compact">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Desktop View</span>
+            <div class="slot-title">Fig 4.3b &mdash; Login &amp; Google OAuth</div>
+            <div class="slot-hint">Insert desktop login screenshot.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4.4 Password Recovery -->
+      <h2 class="section-title" id="sec-4-4">4.4 Password Recovery</h2>
+      <p>
+        Password recovery spans <code>ForgotPasswordPage.tsx</code> (calling <code>supabase.auth.resetPasswordForEmail()</code>) and <code>UpdatePasswordPage.tsx</code> (handling the <code>/update-password</code> recovery token outside <code>AuthGuard</code>, while requiring current password re-authentication for non-recovery password changes). Expired OTP redirects from Supabase URL hashes are gracefully caught in <code>AppInitializer</code> and routed back to <code>/forgot-password?expired=1</code>.
+      </p>
+      <div class="screenshot-pair">
+        <div class="screenshot-slot compact">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Mobile View</span>
+            <div class="slot-title">Fig 4.4a &mdash; Forgot Password</div>
+            <div class="slot-hint">Insert mobile password reset screenshot.</div>
+          </div>
+        </div>
+        <div class="screenshot-slot compact">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Desktop View</span>
+            <div class="slot-title">Fig 4.4b &mdash; Forgot / Update Password</div>
+            <div class="slot-hint">Insert desktop password recovery screenshot.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4.5 Onboarding & Invite Links -->
+      <h2 class="section-title" id="sec-4-5">4.5 Onboarding, Mess Creation/Joining &amp; One-Tap Invite Links</h2>
+      <p>
+        Authenticated users without an active mess are guided to <code>OnboardingPage.tsx</code> to either create a new mess (<code>CreateMessPage.tsx</code>, with optional location and CSPRNG <code>NEX-XXXX</code> code generation plus orphan-mess rollback if membership creation fails) or join via code (<code>JoinMessPage.tsx</code>, inserting a <code>pending</code> membership awaiting manager approval). One-tap shareable invite URLs (<code>/join/:code</code> via <code>InviteJoinPage.tsx</code>) automatically persist the invite code across login, registration, and OAuth callbacks.
+      </p>
+      <div class="screenshot-pair">
+        <div class="screenshot-slot compact">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Mobile View</span>
+            <div class="slot-title">Fig 4.5a &mdash; Onboarding / Create &amp; Join</div>
+            <div class="slot-hint">Insert mobile onboarding or join-mess screenshot.</div>
+          </div>
+        </div>
+        <div class="screenshot-slot compact">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Desktop View</span>
+            <div class="slot-title">Fig 4.5b &mdash; Onboarding (Light / Dark)</div>
+            <div class="slot-hint">Insert desktop onboarding / create-mess screenshot.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="page-break"></div>
+
+      <!-- 4.6 Dashboard -->
+      <h2 class="section-title" id="sec-4-6">4.6 Dashboard</h2>
+      <p>
+        The Dashboard (<code>DashboardPage.tsx</code>) serves as the real-time operational hub, synchronizing parallel queries and Realtime subscriptions across <code>meals</code>, <code>notices</code>, <code>expenses</code>, <code>deposits</code>, <code>fixed_costs</code>, and <code>market_schedules</code>. Key modular widgets include:
+      </p>
+      <ul>
+        <li><strong>Welcome Card &amp; Pinned Notice (<code>WelcomeCard.tsx</code>, <code>NoticeBoard.tsx</code>):</strong> Time-of-day greeting, date, manager &ldquo;Post Notice&rdquo; composer using insert-before-deactivate atomicity, and a prominent pinned banner visible to all members.</li>
+        <li><strong>Smart Alerts (<code>AlertBanners.tsx</code>):</strong> Live <code>Asia/Dhaka</code> lunch/dinner cut-off countdown timers with <code>&lt;60m</code> urgency alerts and one-click &ldquo;Mark On&rdquo; action, low balance warnings, unpaid fixed cost notices, and &ldquo;Today&rsquo;s Bazaar Duty&rdquo; highlight.</li>
+        <li><strong>Cook&rsquo;s Summary (<code>CookSummary.tsx</code>):</strong> Displays total headcounts eating lunch and dinner today and tomorrow across the entire mess.</li>
+        <li><strong>My Meals Quick Selector (<code>MealSelector.tsx</code>):</strong> Today/Tomorrow tabs, Lunch/Dinner toggles, guest counters, daily routine preview, and cut-off lock badges.</li>
+        <li><strong>Statistics Grid, Recent Activity, Upcoming Bazaar &amp; Emergency Contacts:</strong> Live balance/meal-rate cards powered by <code>calculate_member_balance</code>, recent transactions feed, next 3 bazaar duty assignments, and clickable emergency contacts.</li>
+      </ul>
+      <div class="role-label">As Manager:</div>
+      <div class="screenshot-pair">
+        <div class="screenshot-slot tall">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Mobile &mdash; Manager</span>
+            <div class="slot-title">Fig 4.6a &mdash; Dashboard (Manager)</div>
+            <div class="slot-hint">Insert Manager mobile dashboard screenshot.</div>
+          </div>
+        </div>
+        <div class="screenshot-slot tall">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Desktop &mdash; Manager</span>
+            <div class="slot-title">Fig 4.6b &mdash; Dashboard (Manager)</div>
+            <div class="slot-hint">Insert Manager desktop dashboard screenshot.</div>
+          </div>
+        </div>
+      </div>
+      <div class="role-label">As Member:</div>
+      <div class="screenshot-pair">
+        <div class="screenshot-slot tall">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Mobile &mdash; Member</span>
+            <div class="slot-title">Fig 4.6c &mdash; Dashboard (Member)</div>
+            <div class="slot-hint">Insert Member mobile dashboard screenshot.</div>
+          </div>
+        </div>
+        <div class="screenshot-slot tall">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Desktop &mdash; Member</span>
+            <div class="slot-title">Fig 4.6d &mdash; Dashboard (Member)</div>
+            <div class="slot-hint">Insert Member desktop dashboard screenshot.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4.7 Meal Calendar -->
+      <h2 class="section-title" id="sec-4-7">4.7 Meal Calendar (Primary CRUD &amp; Cut-Off Enforcement)</h2>
+      <p>
+        The Meal Calendar (<code>MealsPage.tsx</code>) provides a Saturday-start monthly calendar grid supporting both <strong>My Meals</strong> (personal Lunch/Dinner toggles and guest counts via targeted-column <code>upsert</code>) and <strong>All Members</strong> (aggregated daily totals with an interactive Day Breakdown modal). Strict cut-off enforcement in <code>Asia/Dhaka</code> (10:00 AM BST for Lunch, 4:00 PM BST for Dinner) is mirrored on the client with live countdown pills and enforced server-side by the <code>enforce_meal_cutoff()</code> PostgreSQL trigger. Managers can bypass cut-offs for any member via the accessible Override modal backed by the <code>manager_upsert_meal</code> <code>SECURITY DEFINER</code> RPC, and export monthly meal counts as PDF.
+      </p>
+      <div class="role-label">As Manager:</div>
+      <div class="screenshot-pair">
+        <div class="screenshot-slot">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Mobile &mdash; Manager</span>
+            <div class="slot-title">Fig 4.7a &mdash; Meal Calendar &amp; Override</div>
+            <div class="slot-hint">Insert Manager mobile meal calendar / override modal screenshot.</div>
+          </div>
+        </div>
+        <div class="screenshot-slot">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Desktop &mdash; Manager</span>
+            <div class="slot-title">Fig 4.7b &mdash; Meal Calendar (All Members / Override)</div>
+            <div class="slot-hint">Insert Manager desktop meal calendar screenshot.</div>
+          </div>
+        </div>
+      </div>
+      <div class="role-label">As Member:</div>
+      <div class="screenshot-pair">
+        <div class="screenshot-slot">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Mobile &mdash; Member</span>
+            <div class="slot-title">Fig 4.7c &mdash; Meal Calendar (Member)</div>
+            <div class="slot-hint">Insert Member mobile meal calendar screenshot.</div>
+          </div>
+        </div>
+        <div class="screenshot-slot">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Desktop &mdash; Member</span>
+            <div class="slot-title">Fig 4.7d &mdash; Meal Calendar (My Meals / Lock)</div>
+            <div class="slot-hint">Insert Member desktop meal calendar screenshot.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="page-break"></div>
+
+      <!-- 4.8 Finance Tracker -->
+      <h2 class="section-title" id="sec-4-8">4.8 Finance Tracker, Voice-to-Bazaar Logger &amp; Floating Calculator</h2>
+      <p>
+        The Finance Tracker (<code>FinancePage.tsx</code>) unifies five sliding tabs &mdash; <strong>Expenses</strong>, <strong>Deposits</strong>, <strong>Fixed Costs</strong>, <strong>Summary</strong>, and <strong>History</strong> &mdash; alongside a floating <strong>Quick Calculator</strong> (<code>FinanceCalculator.tsx</code>) with equal member-split (<code>&divide; members</code>) and calculation history:
+      </p>
+      <ul>
+        <li><strong>Expenses &amp; Voice-to-Bazaar Logger (<code>ExpenseTab.tsx</code>, <code>VoiceBazaarPanel.tsx</code>):</strong> Any member can log expenses with client-side WebP compressed receipt uploads (with automatic <code>rollbackReceipt</code> cleanup if the DB insert fails). Users can also record up to 45s of spoken audio or paste Bengali/Banglish/English notes; Gemini JSON mode (<code>parse_bazaar_voice</code>) extracts items, quantities, category, and total amount to pre-fill the expense modal.</li>
+        <li><strong>Deposits (<code>DepositTab.tsx</code>):</strong> Managers record member deposits while members can confirm/acknowledge deposits, protected by <code>enforce_deposit_verification()</code>.</li>
+        <li><strong>Fixed Costs (<code>FixedCostTab.tsx</code>):</strong> Month-scoped shared bills (Rent, Utilities, Maid, Internet, Gas, Other) with irreversible &ldquo;Mark Paid&rdquo; lock and automatic per-active-member split.</li>
+        <li><strong>Summary &amp; Settle-Up (<code>SummaryTab.tsx</code>, <code>SpendingBreakdown.tsx</code>, <code>SettleUpSheet.tsx</code>):</strong> Visual spending breakdown chart, <code>Asia/Dhaka</code>-reconciled per-member balance table, greedy <em>O(n log n)</em> minimum-transfer settle-up sheet, and one-click vector PDF export with an AI Executive Summary.</li>
+        <li><strong>History Archive (<code>HistoryTab.tsx</code>):</strong> Manager-only archive of completed months compiled by <code>archive_monthly_report</code> into <code>monthly_reports</code> JSONB with on-demand backfill and PDF re-export.</li>
+      </ul>
+      <div class="role-label">As Manager:</div>
+      <div class="screenshot-pair">
+        <div class="screenshot-slot">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Mobile &mdash; Manager</span>
+            <div class="slot-title">Fig 4.8a &mdash; Finance (Expenses / Voice / Summary)</div>
+            <div class="slot-hint">Insert Manager mobile finance screenshot.</div>
+          </div>
+        </div>
+        <div class="screenshot-slot">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Desktop &mdash; Manager</span>
+            <div class="slot-title">Fig 4.8b &mdash; Finance (Expenses / Deposits / Summary)</div>
+            <div class="slot-hint">Insert Manager desktop finance screenshot.</div>
+          </div>
+        </div>
+      </div>
+      <div class="screenshot-pair">
+        <div class="screenshot-slot compact">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Mobile &mdash; Manager</span>
+            <div class="slot-title">Fig 4.8c &mdash; History &amp; Calculator</div>
+            <div class="slot-hint">Insert mobile History tab / FinanceCalculator screenshot.</div>
+          </div>
+        </div>
+        <div class="screenshot-slot compact">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Desktop &mdash; Manager</span>
+            <div class="slot-title">Fig 4.8d &mdash; Fixed Costs &amp; Monthly Archive</div>
+            <div class="slot-hint">Insert desktop Fixed Costs / History tab screenshot.</div>
+          </div>
+        </div>
+      </div>
+      <div class="role-label">As Member:</div>
+      <div class="screenshot-pair">
+        <div class="screenshot-slot compact">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Mobile &mdash; Member</span>
+            <div class="slot-title">Fig 4.8e &mdash; Finance (Member View)</div>
+            <div class="slot-hint">Insert Member mobile finance screenshot.</div>
+          </div>
+        </div>
+        <div class="screenshot-slot compact">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Desktop &mdash; Member</span>
+            <div class="slot-title">Fig 4.8f &mdash; Finance (Member Summary)</div>
+            <div class="slot-hint">Insert Member desktop finance screenshot.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4.9 Dual-Thread NexMessAI -->
+      <h2 class="section-title" id="sec-4-9">4.9 Dual-Thread NexMessAI &amp; Action Co-Pilot</h2>
+      <p>
+        Accessible at <code>/nexmess-ai</code> (<code>AIMarketAssistant.tsx</code>), NexMessAI is split via <code>SlidingTabs</code> into two RLS-isolated threads with independent 20-message pruning: <strong>Shared Mess</strong> (default tab for 7:00 AM BST daily bazaar briefings, cached Exa/Tavily local market prices, shared recipes, and grocery lists) and <strong>Personal</strong> (private 1-on-1 assistant with <code>[YOU]</code> balance/meal context, Clear Chat, and the <strong>Action Co-Pilot</strong>). In Personal mode, natural-language EN/Banglish/BN commands (e.g., <em>&ldquo;ajk rater meal ta add koro&rdquo;</em>) produce confirm-before-save action cards (<code>AiActionCards.tsx</code>, <code>executeAiAction.ts</code>) for <code>toggle_meal</code>, <code>add_expense</code>, and manager-only <code>post_notice</code> / <code>assign_bazaar</code>, strictly validated against server-authoritative <code>dhakaClock.dateStr</code> cut-offs and RBAC.
+      </p>
+      <div class="screenshot-pair">
+        <div class="screenshot-slot">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Mobile View</span>
+            <div class="slot-title">Fig 4.9a &mdash; NexMessAI (Shared / Personal)</div>
+            <div class="slot-hint">Insert mobile NexMessAI screenshot.</div>
+          </div>
+        </div>
+        <div class="screenshot-slot">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Desktop View</span>
+            <div class="slot-title">Fig 4.9b &mdash; NexMessAI Dual Threads &amp; Confirm Card</div>
+            <div class="slot-hint">Insert desktop NexMessAI screenshot showing Shared &amp; Personal Action Co-Pilot.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="page-break"></div>
+
+      <!-- 4.10 Bazaar Scheduler & Meal Routine -->
+      <h2 class="section-title" id="sec-4-10">4.10 Bazaar Scheduler &amp; Meal Routine Planner</h2>
+      <p>
+        Unified under <code>MarketPage.tsx</code> with sliding tabs and a quick link to NexMessAI:
+      </p>
+      <ul>
+        <li><strong>Bazaar Scheduler (<code>BazaarSchedule.tsx</code>):</strong> Weekly shopping duty calendar supporting multi-date manager assignment, 7-day round-robin auto-rotation, and duty-count tracking synced in real time via <code>market_schedules</code>.</li>
+        <li><strong>Meal Routine Planner (<code>MealRoutine.tsx</code>):</strong> Saturday-to-Friday Lunch and Dinner menu grid with Lucide food category icons (<code>foodIcons.ts</code>), preset chip bar in manager edit mode, and responsive mobile day cards stored in <code>meal_routines</code>.</li>
+      </ul>
+      <div class="role-label">As Manager:</div>
+      <div class="screenshot-pair">
+        <div class="screenshot-slot compact">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Mobile &mdash; Manager</span>
+            <div class="slot-title">Fig 4.10a &mdash; Bazaar &amp; Routine</div>
+            <div class="slot-hint">Insert Manager mobile Market/Routine screenshot.</div>
+          </div>
+        </div>
+        <div class="screenshot-slot compact">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Desktop &mdash; Manager</span>
+            <div class="slot-title">Fig 4.10b &mdash; Bazaar Assign &amp; Routine Edit</div>
+            <div class="slot-hint">Insert Manager desktop Market/Routine screenshot.</div>
+          </div>
+        </div>
+      </div>
+      <div class="role-label">As Member:</div>
+      <div class="screenshot-pair">
+        <div class="screenshot-slot compact">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Mobile &mdash; Member</span>
+            <div class="slot-title">Fig 4.10c &mdash; Bazaar &amp; Routine (Member)</div>
+            <div class="slot-hint">Insert Member mobile Market/Routine screenshot.</div>
+          </div>
+        </div>
+        <div class="screenshot-slot compact">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Desktop &mdash; Member</span>
+            <div class="slot-title">Fig 4.10d &mdash; Bazaar &amp; Routine (Member)</div>
+            <div class="slot-hint">Insert Member desktop Market/Routine screenshot.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4.11 Real-Time Group Chat -->
+      <h2 class="section-title" id="sec-4-11">4.11 Real-Time Group Chat (@ai Mentions, Photos &amp; Reactions)</h2>
+      <p>
+        The Group Chat (<code>ChatPage.tsx</code>, <code>ChatBubble.tsx</code>, <code>ImageUploader.tsx</code>) delivers real-time roommate messaging backed by <code>chat_messages</code> and <code>chat_reactions</code>. Key capabilities include optimistic UI message sending (2000-character limit), compressed image uploads to <code>chat-media</code>, live emoji reactions, 15-message continuous scroll-up pagination, and inline <code>@ai</code> / <code>@nexmess</code> assistant mentions that insert Markdown-rendered <code>NexMessAI</code> system replies (<code>sender_id: null</code>) directly into the conversation.
+      </p>
+      <div class="screenshot-pair">
+        <div class="screenshot-slot">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Mobile View</span>
+            <div class="slot-title">Fig 4.11a &mdash; Group Chat (@ai &amp; Reactions)</div>
+            <div class="slot-hint">Insert mobile group chat screenshot.</div>
+          </div>
+        </div>
+        <div class="screenshot-slot">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Desktop View</span>
+            <div class="slot-title">Fig 4.11b &mdash; Group Chat</div>
+            <div class="slot-hint">Insert desktop group chat screenshot.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4.12 Activity Log -->
+      <h2 class="section-title" id="sec-4-12">4.12 Activity Log &amp; Audit Feed</h2>
+      <p>
+        The Activity Log (<code>ActivityLogPage.tsx</code> at <code>/activity</code>) aggregates recent expenses, deposits, pinned notices, and membership events into a unified chronological feed with category filter pills, keyword search, and 15-item incremental pagination.
+      </p>
+      <div class="screenshot-pair">
+        <div class="screenshot-slot compact">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Mobile View</span>
+            <div class="slot-title">Fig 4.12a &mdash; Activity Log</div>
+            <div class="slot-hint">Insert mobile activity log screenshot.</div>
+          </div>
+        </div>
+        <div class="screenshot-slot compact">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Desktop View</span>
+            <div class="slot-title">Fig 4.12b &mdash; Activity Log</div>
+            <div class="slot-hint">Insert desktop activity log screenshot.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="page-break"></div>
+
+      <!-- 4.13 Settings & Member Management -->
+      <h2 class="section-title" id="sec-4-13">4.13 Settings, Member Management &amp; Identity Verification</h2>
+      <p>
+        The Settings hub (<code>SettingsPage.tsx</code>) organizes six horizontal sliding tabs: <strong>Profile</strong> (avatar upload, username update, private NID/birth-certificate verification upload into the <code>verifications</code> bucket), <strong>Members</strong> (pending approval requests, role promotion/demotion up to 3 managers, soft removal preserving historical financial ledgers, and verification status review), <strong>Mess Info</strong> (<code>NEX-XXXX</code> code, OS Share link, rules &amp; location), <strong>Notifications</strong> (VAPID Web Push toggle &amp; test push), <strong>Preferences</strong> (EN/BN language &amp; Light/Dark theme sync), and <strong>Danger Zone</strong> (leave mess, delete mess with exact-name confirmation, and soft-delete account).
+      </p>
+      <div class="role-label">As Manager:</div>
+      <div class="screenshot-pair">
+        <div class="screenshot-slot">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Mobile &mdash; Manager</span>
+            <div class="slot-title">Fig 4.13a &mdash; Settings (Profile / Members / Danger)</div>
+            <div class="slot-hint">Insert Manager mobile settings screenshot.</div>
+          </div>
+        </div>
+        <div class="screenshot-slot">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Desktop &mdash; Manager</span>
+            <div class="slot-title">Fig 4.13b &mdash; Settings (Manager Tabs)</div>
+            <div class="slot-hint">Insert Manager desktop settings screenshot.</div>
+          </div>
+        </div>
+      </div>
+      <div class="role-label">As Member:</div>
+      <div class="screenshot-pair">
+        <div class="screenshot-slot compact">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Mobile &mdash; Member</span>
+            <div class="slot-title">Fig 4.13c &mdash; Settings (Member)</div>
+            <div class="slot-hint">Insert Member mobile settings screenshot.</div>
+          </div>
+        </div>
+        <div class="screenshot-slot compact">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Desktop &mdash; Member</span>
+            <div class="slot-title">Fig 4.13d &mdash; Settings (Member)</div>
+            <div class="slot-hint">Insert Member desktop settings screenshot.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4.14 Push Notifications -->
+      <h2 class="section-title" id="sec-4-14">4.14 Push Notifications (PWA) &amp; Notification Center</h2>
+      <p>
+        NexMess uses a custom Workbox Service Worker (<code>src/sw.ts</code>) and Web Push API with VAPID keys. High-signal triggers (pinned notices, bazaar assignments/removals, join requests, expenses, deposit changes) populate the paginated <code>NotificationBell</code> feed in-app and invoke the <code>send-push</code> Deno Edge Function for background device alerts. Clicking a push notification routes directly to the target mess and marks the notification read via <code>NEXMESS_NOTIFICATION_CLICK</code> messaging or cold-start URL query params.
+      </p>
+      <div class="screenshot-pair">
+        <div class="screenshot-slot compact">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Mobile View</span>
+            <div class="slot-title">Fig 4.14a &mdash; Notification Bell &amp; Push</div>
+            <div class="slot-hint">Insert mobile notification drawer / push screenshot.</div>
+          </div>
+        </div>
+        <div class="screenshot-slot compact">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Desktop View</span>
+            <div class="slot-title">Fig 4.14b &mdash; Notification Center</div>
+            <div class="slot-hint">Insert desktop notification bell popover screenshot.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4.15 PDF Exports -->
+      <h2 class="section-title" id="sec-4-15">4.15 PDF Report Exports (Finance Ledger + AI Executive Summary &amp; Meal Report)</h2>
+      <p>
+        Generated completely client-side via lazy-loaded <code>jsPDF</code> and <code>jspdf-autotable</code> (<code>reportPdf.ts</code>, <code>pdfAiSummary.ts</code>):
+      </p>
+      <ul>
+        <li><strong>Finance Report PDF:</strong> Includes reporting duration, global KPIs, reconciled daily bazaar expenses vs. fixed costs, per-member financial ledger, settle-up transfer matrix, and an optional WinAnsi-safe <strong>AI Executive Summary</strong> box (headline, 3 data-backed bullets, next-month recommendation, with deterministic offline fallback).</li>
+        <li><strong>Meal Report PDF:</strong> Per-member monthly counts for Lunch, Dinner, Guest Lunch, Guest Dinner, and Total Meals sorted descending.</li>
+      </ul>
+      <div class="screenshot-slot single-wide">
+        <div class="screenshot-slot-inner">
+          <span class="slot-badge">Exported PDF Samples</span>
+          <div class="slot-title">Fig 4.15 &mdash; Generated Finance Report (with AI Executive Summary) &amp; Meal Report PDF</div>
+          <div class="slot-hint">Insert rendered PDF page screenshots here.</div>
+        </div>
+      </div>
+
+      <!-- 4.16 Localization & Search/Filter -->
+      <h2 class="section-title" id="sec-4-16">4.16 Bilingual Localization (EN/BN), Theme Sync &amp; Search/Filter</h2>
+      <p>
+        NexMess provides 100% English and Bengali (<code>src/locales/en.json</code> &amp; <code>bn.json</code>) coverage with authentic Bangladeshi mess terminology, Bengali numeral formatting (<code>toBengaliDigits</code>), self-hosted <strong>Hind Siliguri</strong> typography, cross-tab Light/Dark theme synchronization, and granular filtering across Meal Calendar months/views, Finance sliding tabs, Expense categories, Activity Log types, and Member status lists.
+      </p>
+      <div class="screenshot-pair">
+        <div class="screenshot-slot compact">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Bengali UI (BN)</span>
+            <div class="slot-title">Fig 4.16a &mdash; Bengali Mode</div>
+            <div class="slot-hint">Insert Bengali UI screenshot (Dashboard / Finance).</div>
+          </div>
+        </div>
+        <div class="screenshot-slot compact">
+          <div class="screenshot-slot-inner">
+            <span class="slot-badge">Dark Mode</span>
+            <div class="slot-title">Fig 4.16b &mdash; Dark Theme Sync</div>
+            <div class="slot-hint">Insert Dark theme desktop screenshot.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="page-break"></div>
+
+    <!-- ==================== SECTION 5: VALIDATION & SECURITY ==================== -->
+    <section id="sec-5">
+      <h1 class="chapter-title" style="margin-top: 0;">5. Validation &amp; Security</h1>
+      <p>
+        Security is enforced through a defence-in-depth architecture spanning client validation, HTTP transport headers, Edge Function guards, Storage policies, and PostgreSQL Row-Level Security.
+      </p>
+
+      <h2 class="section-title">5.1 Authentication &amp; Route Protection</h2>
+      <p>
+        Supabase Auth handles bcrypt password hashing and JWT refresh tokens. Route guards (<code>AuthGuard</code>, <code>GuestGuard</code>, <code>OnboardingGuard</code>) enforce session state, while OAuth/email callbacks sanitize <code>next</code> redirect paths to relative in-app routes only.
+      </p>
+
+      <h2 class="section-title">5.2 Row-Level Security (RLS) &amp; Multi-Tenant Isolation</h2>
+      <p>
+        All 20 <code>public</code> tables have RLS enabled and audited via <code>sql/rls_audit.sql</code>. Recent hardening (<code>v2.9.0</code>, <code>dual_market_ai_chats_v2_24.sql</code>, and <code>fix_verification_rls_v2_24.sql</code>) ensures private <code>Personal</code> AI threads are scoped strictly to <code>owner_id = auth.uid()</code>, blocks client spoofing of <code>is_ai</code>/<code>is_daily_update</code> flags, isolates <code>market_price_cache</code> to <code>service_role</code>, and prevents former-mess managers (<code>status = 'left'</code>) from reading or signing departed members&rsquo; identity verification files.
+      </p>
+
+      <h2 class="section-title">5.3 Input Validation, Error Masking &amp; Storage Hardening</h2>
+      <ul>
+        <li><strong>Zod 4 &amp; Client Validation:</strong> <code>src/lib/validation/schemas.ts</code> validates expenses, deposits, fixed costs, and auth inputs; chat messages are capped at 2000 chars; binary magic-byte checks (<code>fileValidator.ts</code>) and 5 MB limits govern uploads.</li>
+        <li><strong>URL &amp; XSS Guards:</strong> <code>isSafeHttpUrl()</code>, <code>isSafeUrl()</code>, and <code>resolveSafeSwUrl()</code> sanitize rendered links and service worker notification clicks.</li>
+        <li><strong>Error Masking &amp; Atomicity:</strong> <code>sanitizeAppError()</code> prevents raw Postgres/PostgREST/Edge Function leaks across hooks, stores, and pages. Notice posting uses insert-before-deactivate atomicity, and failed expense inserts trigger automatic <code>rollbackReceipt()</code> storage cleanup.</li>
+      </ul>
+
+      <h2 class="section-title">5.4 Edge Functions, HTTP Security Headers &amp; Telemetry Privacy</h2>
+      <ul>
+        <li><strong>Edge Function Guardrails:</strong> CORS allowlists, JWT + approved-member verification, manager-only enforcement for <code>generate_daily_update</code> &amp; PDF refresh, server-authoritative <code>dhakaClock.dateStr</code> cut-off validation, constant-time secret comparison, and sliding-window HTTP 429 rate limiting.</li>
+        <li><strong>Vercel Security Headers (<code>vercel.json</code>):</strong> Enforces <code>X-Frame-Options: DENY</code>, <code>X-Content-Type-Options: nosniff</code>, <code>Strict-Transport-Security</code>, <code>Referrer-Policy</code>, and strict <code>Content-Security-Policy</code>.</li>
+        <li><strong>Observability PII Masking:</strong> Sentry Replay enables <code>maskAllText</code>, <code>blockAllMedia</code>, and <code>maskAllInputs</code>; PostHog scrubs PII and identifies users via pseudonymous IDs only.</li>
+      </ul>
+    </section>
+
+    <!-- ==================== SECTION 6: TESTING ==================== -->
+    <section id="sec-6">
+      <h1 class="chapter-title">6. Testing &amp; Quality Assurance</h1>
+      <p>
+        NexMess pairs automated unit, integration, and E2E test suites in CI (Node 24 via <code>.github/workflows/ci.yml</code>) with comprehensive edge-case verification. As of <code>v2.24.5</code>, <strong>154/154 unit tests across 25 Vitest suites</strong> pass alongside Playwright smoke coverage.
+      </p>
+
+      <table class="report-table">
+        <thead>
+          <tr>
+            <th style="width: 5%;">#</th>
+            <th style="width: 27%;">Test Scenario / Suite</th>
+            <th style="width: 28%;">Input / Coverage</th>
+            <th style="width: 31%;">Expected &amp; Verified Outcome</th>
+            <th style="width: 9%;">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>1</td>
+            <td><strong>Finance &amp; Settle-Up Engine</strong> (<code>finance.test.ts</code>)</td>
+            <td>Meal rate zero-divide guards, Dhaka month bounds, greedy debt settlement</td>
+            <td>Accurate per-member balances, reconciled bazaar/fixed splits, minimal transfers</td>
+            <td><span class="status-pass">Pass</span></td>
+          </tr>
+          <tr>
+            <td>2</td>
+            <td><strong>Asia/Dhaka Cut-Off Locks</strong> (<code>cutoff.test.ts</code>)</td>
+            <td>Lunch (10:00 AM BST) &amp; Dinner (4:00 PM BST) boundary timestamps</td>
+            <td>Client and trigger block post-cutoff edits; future dates &amp; manager overrides succeed</td>
+            <td><span class="status-pass">Pass</span></td>
+          </tr>
+          <tr>
+            <td>3</td>
+            <td><strong>AI Co-Pilot &amp; Dual Threads</strong> (<code>executeAiAction.test.ts</code>, <code>AIMarketAssistant.test.tsx</code>)</td>
+            <td>Manager self-meal vs. roommate override, Shared/Personal tabs, ambiguous FK join</td>
+            <td>Managers cannot bypass own cut-offs; PGRST201 join disambiguated; confirm card safe</td>
+            <td><span class="status-pass">Pass</span></td>
+          </tr>
+          <tr>
+            <td>4</td>
+            <td><strong>AI Router &amp; Search Cache</strong> (<code>aiRouter.test.ts</code>, <code>marketSearch.test.ts</code>)</td>
+            <td>Gemini primary/rotation failure, OpenRouter failover, Exa/Tavily cache</td>
+            <td>Seamless multi-tier failover and 6h cached search reuse</td>
+            <td><span class="status-pass">Pass</span></td>
+          </tr>
+          <tr>
+            <td>5</td>
+            <td><strong>Security &amp; File Magic Bytes</strong> (<code>security.test.ts</code>, <code>fileValidator.test.ts</code>)</td>
+            <td>Unsafe URLs, &gt;5 MB files, forged MIME headers, CSPRNG mess codes</td>
+            <td>Unsafe URLs/files rejected; valid images compressed to WebP under limit</td>
+            <td><span class="status-pass">Pass</span></td>
+          </tr>
+          <tr>
+            <td>6</td>
+            <td><strong>i18n Parity &amp; Theme Sync</strong> (<code>i18n.test.ts</code>, <code>theme.test.ts</code>)</td>
+            <td>EN/BN key parity, <code>toBengaliDigits</code>, cross-tab storage sync</td>
+            <td>100% key parity between <code>en.json</code> and <code>bn.json</code>; synced dark/light state</td>
+            <td><span class="status-pass">Pass</span></td>
+          </tr>
+          <tr>
+            <td>7</td>
+            <td><strong>PDF Export &amp; AI Summary</strong> (<code>reportPdf.test.ts</code>, <code>aiFeatures.test.ts</code>)</td>
+            <td>Finance ledger + AI executive summary JSON &amp; meal count tables</td>
+            <td>Valid WinAnsi PDF generation and deterministic fallback when AI is offline</td>
+            <td><span class="status-pass">Pass</span></td>
+          </tr>
+          <tr>
+            <td>8</td>
+            <td><strong>Playwright E2E Smoke</strong> (<code>e2e/smoke.spec.ts</code>)</td>
+            <td>Landing, Login, Register, FAQ, Privacy, Terms, and 404 routes</td>
+            <td>All public pages render headings, forms, and fallback 404 route cleanly</td>
+            <td><span class="status-pass">Pass</span></td>
+          </tr>
+          <tr>
+            <td>9</td>
+            <td><strong>Build, Type-Check &amp; Lint</strong></td>
+            <td><code>tsc --noEmit</code>, <code>eslint .</code>, <code>vite build</code></td>
+            <td>0 TypeScript errors, 0 ESLint errors, 3271 modules, 90 PWA precache entries</td>
+            <td><span class="status-pass">Pass</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <div class="page-break"></div>
+
+    <!-- ==================== SECTION 7: DEVELOPMENT TIMELINE ==================== -->
+    <section id="sec-7">
+      <h1 class="chapter-title" style="margin-top: 0;">7. Development Timeline</h1>
+      <p>
+        The table below summarizes the engineering milestones from initial MVP creation through production hardening and the AI suite expansion up to <code>v2.24.5</code>.
+      </p>
+      <table class="report-table">
+        <thead>
+          <tr>
+            <th style="width: 24%;">Phase / Release Band</th>
+            <th style="width: 16%;">Timeline</th>
+            <th style="width: 60%;">Key Engineering Milestones Delivered</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Foundation &amp; Core MVP</strong> (<code>v1.0 &ndash; v1.27</code>)</td>
+            <td>Jun &ndash; Jul 2026</td>
+            <td>React 19 + Vite + Supabase schema, Auth/OAuth, Meal Calendar with BST cut-off triggers, Finance CRUD + PDF export, Bazaar Schedule, Meal Routine, Group Chat, and VAPID PWA Push.</td>
+          </tr>
+          <tr>
+            <td><strong>Security Audit, Stack Cleanup &amp; UX</strong> (<code>v2.0 &ndash; v2.4</code>)</td>
+            <td>Nov 2026</td>
+            <td>26 security audit findings remediated, <code>APP_VERSION</code> single source of truth, smooth sidebar/drawer motion, Settings tab slider, and mobile pull-to-refresh restoration.</td>
+          </tr>
+          <tr>
+            <td><strong>RLS Hardening, MD3 Theme &amp; i18n</strong> (<code>v2.5 &ndash; v2.18</code>)</td>
+            <td>Nov &ndash; Dec 2026</td>
+            <td><code>v2.9.0</code> invite/RLS hardening, Warm Sage &amp; Stone MD3 theme, full English/Bengali localization (<code>Hind Siliguri</code>), vector PDF redesign, and localized high-signal notification pipeline.</td>
+          </tr>
+          <tr>
+            <td><strong>Resilient AI, Live Search &amp; Calculator</strong> (<code>v2.19 &ndash; v2.22</code>)</td>
+            <td>Dec 2026</td>
+            <td>Multi-tier Gemini + OpenRouter failover, Exa/Tavily cached local price search, floating <code>FinanceCalculator</code>, verification badges, and 15-message chat pagination.</td>
+          </tr>
+          <tr>
+            <td><strong>NexMessAI Suite &amp; Dual-Thread Swarm Hardening</strong> (<code>v2.23 &ndash; v2.24.5</code>)</td>
+            <td>Dec 11, 2026</td>
+            <td>Voice-to-Bazaar logger, Dual Shared/Personal AI threads with Action Co-Pilot, <code>@ai</code> chat mentions, public AI sandbox, AI PDF executive summaries, <code>verifications</code> RLS fix, Dhaka timezone reconciliation, and 154 unit tests.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- ==================== SECTION 8: REFLECTION ==================== -->
+    <section id="sec-8">
+      <h1 class="chapter-title">8. Reflection &amp; Future Roadmap</h1>
+
+      <h2 class="section-title">8.1 Lessons Learned</h2>
+      <p>
+        Enforcing critical invariants (meal cut-offs, RBAC checks, storage access, and message scope isolation) directly inside PostgreSQL RLS policies, triggers, and <code>SECURITY DEFINER</code> functions proved far more reliable than relying solely on client checks. Centralizing <code>Asia/Dhaka</code> date helpers (<code>dhakaToday()</code>, <code>dhakaDateStr()</code>, <code>getMonthBoundsDhaka()</code>) prevented subtle UTC midnight drift bugs across meal calendars, finance queries, and AI Co-Pilot confirmations.
+      </p>
+
+      <h2 class="section-title">8.2 Challenges &amp; Solutions</h2>
+      <p>
+        Key technical challenges solved include: (1) scoping meal upserts strictly to changed columns so stale local state never triggers false cut-off exceptions; (2) disambiguating multi-foreign-key PostgREST joins (e.g., <code>profiles!market_chat_messages_sender_id_fkey</code>) to avoid <code>PGRST201</code> runtime errors; (3) coordinating multi-tier AI failover with deterministic offline fallbacks; and (4) enforcing notice insert-before-deactivate and expense receipt rollback so partial failures never leave orphaned state.
+      </p>
+
+      <h2 class="section-title">8.3 Future Roadmap</h2>
+      <ul>
+        <li><strong>Google Play Store Release (Phase 5):</strong> Package the production PWA as a Trusted Web Activity (TWA) via Bubblewrap/Capacitor for Android Play Store distribution.</li>
+        <li><strong>Payment Gateways &amp; SaaS Tiers (Phase 2):</strong> Integrate regional payment rails (bKash / Nagad / SSLCommerz) for optional mess treasury deposits and premium workspace tiers.</li>
+        <li><strong>Receipt OCR &amp; Automated Digests:</strong> Extend multimodal Gemini parsing to automatically extract line items from photographed bazaar receipts and send monthly email digests.</li>
+      </ul>
+    </section>
+
+    <!-- ==================== SECTION 9: REFERENCES ==================== -->
+    <section id="sec-9">
+      <h1 class="chapter-title">9. References</h1>
+      <div class="ref-list">
+        <p>Meta Platforms, Inc. (2025) <em>React 19 Documentation</em>. Available at: https://react.dev</p>
+        <p>Microsoft (2025) <em>TypeScript Documentation</em>. Available at: https://www.typescriptlang.org/docs</p>
+        <p>Supabase Inc. (2025) <em>Supabase PostgreSQL, Auth, Realtime, Storage &amp; Edge Functions</em>. Available at: https://supabase.com/docs</p>
+        <p>Tailwind Labs (2025) <em>Tailwind CSS v4 Documentation</em>. Available at: https://tailwindcss.com/docs</p>
+        <p>Google AI (2025) <em>Gemini API Documentation</em>. Available at: https://ai.google.dev/docs</p>
+        <p>OpenRouter (2025) <em>Unified AI Model Routing</em>. Available at: https://openrouter.ai/docs</p>
+        <p>Daishi Kato (2025) <em>Zustand State Management</em>. Available at: https://zustand.docs.pmnd.rs</p>
+        <p>Remix Software, Inc. (2025) <em>React Router v7</em>. Available at: https://reactrouter.com</p>
+        <p>i18next Contributors (2025) <em>i18next &amp; react-i18next</em>. Available at: https://www.i18next.com</p>
+        <p>Parallax &amp; Simon Bengtsson (2025) <em>jsPDF &amp; jspdf-autotable</em>. Available at: https://github.com/parallax/jsPDF</p>
+        <p>Sentry &amp; PostHog (2025) <em>Error Monitoring &amp; Product Analytics</em>. Available at: https://docs.sentry.io &amp; https://posthog.com/docs</p>
+        <p>Vitest &amp; Playwright (2025) <em>Automated Unit &amp; End-to-End Testing</em>. Available at: https://vitest.dev &amp; https://playwright.dev</p>
+      </div>
+    </section>
+
+    <div class="page-break"></div>
+
+    <!-- ==================== SECTION 10: LIVING RELEASE & UPDATE CHANGELOG ==================== -->
+    <section id="sec-10">
+      <h1 class="chapter-title" style="margin-top: 0;">10. Release &amp; Update Changelog (Living Log)</h1>
+      <p>
+        Use this section to track every release, feature addition, security patch, and screenshot update going forward. Add new versions at the top of the table and append corresponding feature sub-sections or screenshot slots in Section 4 as the application grows.
+      </p>
+
+      <table class="report-table">
+        <thead>
+          <tr>
+            <th style="width: 13%;">Version</th>
+            <th style="width: 15%;">Date</th>
+            <th style="width: 20%;">Release Title</th>
+            <th style="width: 52%;">Summary of Updates &amp; Verification</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>v2.24.6</code></td>
+            <td>2026-12-11</td>
+            <td>Living Technical Report (A4 HTML)</td>
+            <td>Created <code>docs/NexMess_Project_Report.html</code> in formal A4 technical report style with inline SVG Architecture &amp; ER diagrams, blank Desktop/Mobile screenshot placeholders, and living release changelog.</td>
+          </tr>
+          <tr>
+            <td><code>v2.24.5</code></td>
+            <td>2026-12-11</td>
+            <td>Docs Sync &amp; Report Baseline</td>
+            <td>Synchronized README, PROGRESS, ROADMAP, SECURITY, and FAQ with <code>v2.24.3</code>&ndash;<code>v2.24.4</code> updates.</td>
+          </tr>
+          <tr>
+            <td><code>v2.24.4</code></td>
+            <td>2026-12-11</td>
+            <td>Swarm Security, Timezone &amp; UX Hardening</td>
+            <td>Applied <code>fix_verification_rls_v2_24.sql</code>, deployed <code>market-assistant</code> v29, enforced <code>sanitizeAppError()</code>, notice/receipt atomicity, Dhaka finance reconciliation, ARIA focus traps, and expanded Vitest to 154/154 tests.</td>
+          </tr>
+          <tr>
+            <td><code>v2.24.3</code></td>
+            <td>2026-12-11</td>
+            <td>AI Chat Join Fix</td>
+            <td>Disambiguated <code>profiles!market_chat_messages_sender_id_fkey</code> query to resolve <code>PGRST201</code> on <code>/nexmess-ai</code> refresh.</td>
+          </tr>
+          <tr>
+            <td><code>v2.24.0 &ndash; v2.24.2</code></td>
+            <td>2026-12-11</td>
+            <td>Dual NexMessAI Threads &amp; Co-Pilot Guardrails</td>
+            <td>Split NexMessAI into Shared Mess vs. Personal threads with RLS isolation, Banglish Action Co-Pilot hints, and strict manager self-meal cut-off rules.</td>
+          </tr>
+          <tr>
+            <td><code>v2.23.0 &ndash; v2.23.3</code></td>
+            <td>2026-12-11</td>
+            <td>NexMessAI Suite Expansion</td>
+            <td>Launched Voice-to-Bazaar logger, Action Co-Pilot confirm cards, AI PDF Executive Summaries, <code>@ai</code> Group Chat mentions, and Public Landing AI Sandbox.</td>
+          </tr>
+          <tr>
+            <td><code>v2.19.0 &ndash; v2.22.3</code></td>
+            <td>Dec 2026</td>
+            <td>AI Routing, Price Cache &amp; Calculator</td>
+            <td>Multi-tier Gemini + OpenRouter failover, Exa/Tavily 6h market price cache, floating <code>FinanceCalculator</code>, verification badges, and 15-message chat pagination.</td>
+          </tr>
+          <tr>
+            <td><code>v2.10.0 &ndash; v2.18.4</code></td>
+            <td>Nov &ndash; Dec 2026</td>
+            <td>MD3 Theme, i18n &amp; Notification Overhaul</td>
+            <td>Warm Sage &amp; Stone MD3 system, full Bengali localization + Hind Siliguri fonts, vector PDF ledger redesign, sliding tabs, and high-signal push routing.</td>
+          </tr>
+          <tr>
+            <td><code>v2.0.0 &ndash; v2.9.3</code></td>
+            <td>Nov 2026</td>
+            <td>Security Hardening &amp; Invite Links</td>
+            <td>Remediated 26 security audit items, dynamic <code>APP_VERSION</code>, <code>v2.9.0</code> RLS hardening, and one-tap <code>/join/:code</code> share links.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="update-template-box">
+        <strong>Template for Future Updates (Copy &amp; Prepend to Table Above):</strong><br/>
+        <code>&lt;tr&gt;&lt;td&gt;&lt;code&gt;vX.Y.Z&lt;/code&gt;&lt;/td&gt;&lt;td&gt;YYYY-MM-DD&lt;/td&gt;&lt;td&gt;Feature / Fix Title&lt;/td&gt;&lt;td&gt;Summary of code, DB/RLS, UI, and test verification changes.&lt;/td&gt;&lt;/tr&gt;</code>
+      </div>
+    </section>
+
+  </div>
+</body>
+</html>
