@@ -45,18 +45,37 @@ export async function executeProposedAiAction(
     if (!isValidCalendarDate(p.date)) {
       return { ok: false, error: 'Invalid calendar date.' }
     }
+    if (!p.targetUserId) {
+      return { ok: false, error: 'Could not resolve target member.' }
+    }
     if (p.targetUserId !== ctx.currentUserId && !ctx.approvedMemberIds.includes(p.targetUserId)) {
       return { ok: false, error: 'Target user is not an approved member of this mess.' }
-    }
-    if (!p.isOverride && p.targetUserId !== ctx.currentUserId) {
-      return { ok: false, error: 'Only Mess Managers can edit another member’s meals.' }
     }
 
     const guestLunch = normalizeGuestCount(p.guest_lunch)
     const guestDinner = normalizeGuestCount(p.guest_dinner)
+    const touchesLunchCutoff =
+      (p.lunch !== undefined || guestLunch !== undefined) && isMealCutoffPassed(p.date, 'lunch')
+    const touchesDinnerCutoff =
+      (p.dinner !== undefined || guestDinner !== undefined) && isMealCutoffPassed(p.date, 'dinner')
+    const cutoffOrPast = p.date < dhakaToday() || touchesLunchCutoff || touchesDinnerCutoff
+    const requiresManagerOverride =
+      p.isOverride || p.targetUserId !== ctx.currentUserId || cutoffOrPast
 
-    if (p.isOverride) {
+    if (requiresManagerOverride) {
       if (!ctx.isManager) {
+        if (p.targetUserId !== ctx.currentUserId) {
+          return { ok: false, error: 'Only Mess Managers can edit another member’s meals.' }
+        }
+        if (p.date < dhakaToday()) {
+          return { ok: false, error: 'Past date meals can only be modified by a manager.' }
+        }
+        if (touchesLunchCutoff) {
+          return { ok: false, error: 'Lunch cut-off (10:00 AM Asia/Dhaka) has passed.' }
+        }
+        if (touchesDinnerCutoff) {
+          return { ok: false, error: 'Dinner cut-off (4:00 PM Asia/Dhaka) has passed.' }
+        }
         return { ok: false, error: 'Only Mess Managers can override meal cut-offs.' }
       }
       const { data: existing } = await supabase
@@ -79,25 +98,6 @@ export async function executeProposedAiAction(
 
       if (error) return { ok: false, error: error.message }
       return { ok: true, message: `Updated ${p.targetUsername}’s meal for ${p.date}.` }
-    }
-
-    // Standard member self-update with cut-off check
-    if (p.date < dhakaToday()) {
-      return { ok: false, error: 'Past date meals can only be modified by a manager.' }
-    }
-
-    if (
-      (p.lunch !== undefined || guestLunch !== undefined) &&
-      isMealCutoffPassed(p.date, 'lunch')
-    ) {
-      return { ok: false, error: 'Lunch cut-off (10:00 AM Asia/Dhaka) has passed.' }
-    }
-
-    if (
-      (p.dinner !== undefined || guestDinner !== undefined) &&
-      isMealCutoffPassed(p.date, 'dinner')
-    ) {
-      return { ok: false, error: 'Dinner cut-off (4:00 PM Asia/Dhaka) has passed.' }
     }
 
     const patch: Record<string, unknown> = {

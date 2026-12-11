@@ -805,6 +805,8 @@ Please ask your Mess Manager to configure the location in **Settings > Mess Deta
           text: warningText,
           is_ai: true,
           is_daily_update: true,
+          visibility: 'shared',
+          owner_id: null,
         })
       }
 
@@ -1337,9 +1339,8 @@ No intros, no filler. Straight to the data.`,
       const parsedPlan = extractJsonFromAiText<{ replyText?: string; actions?: unknown[] }>(
         aiResult.text
       )
-      if (parsedPlan && typeof parsedPlan.replyText === 'string' && parsedPlan.replyText.trim()) {
-        responseText = parsedPlan.replyText.trim()
-        if (askingUserId) {
+      if (parsedPlan) {
+        if (askingUserId && Array.isArray(parsedPlan.actions)) {
           proposedActions = validateAndBuildProposedActions({
             rawActions: parsedPlan.actions,
             askingUserId,
@@ -1349,6 +1350,15 @@ No intros, no filler. Straight to the data.`,
             targetDate,
             dhakaHour: dhakaClock.hour,
           })
+        }
+        if (typeof parsedPlan.replyText === 'string' && parsedPlan.replyText.trim()) {
+          responseText = parsedPlan.replyText.trim()
+        } else if (proposedActions.length > 0) {
+          responseText =
+            'I prepared the action below. Review it and tap **Confirm & Apply** to save.'
+        } else {
+          responseText =
+            'Please specify the meal, date, expense amount, or member so I can prepare an action card.'
         }
       }
     }
