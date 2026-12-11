@@ -114,17 +114,17 @@ export default function FAQPage() {
         {
           question: 'নেক্সমেস এআই (NexMessAI) কী কাজে লাগে?',
           answerText:
-            'Google Gemini ও OpenRouter চালিত নেক্সমেস এআই লাইভ বাজার দর, ফর্দ তৈরি, ভয়েস-টু-বাজার লগার, গ্রুপ চ্যাটে @ai উত্তর, মাসিক PDF রিপোর্টের সারাংশ এবং আপনার কনফার্মেশন সাপেক্ষে স্মার্ট অ্যাকশন কো-পাইলট হিসেবে কাজ করে।',
+            'Google Gemini ও OpenRouter চালিত নেক্সমেস এআই-এ দুটি আলাদা চ্যাট রয়েছে — Shared Mess (দৈনিক বাজার দর ও সবার জন্য প্রশ্নোত্তর) এবং Personal (ব্যক্তিগত মিল/ব্যালেন্স ও আপনার কনফার্মেশন সাপেক্ষে অ্যাকশন কো-পাইলট)। সাথে ভয়েস-টু-বাজার লগার, @ai গ্রুপ চ্যাট এবং PDF সারাংশও রয়েছে।',
           answer: (
             <p>
-              Google Gemini চালিত <strong>নেক্সমেস এআই (NexMessAI)</strong> আপনার মেসের এলাকা
-              অনুযায়ী বাজার দর, ফর্দ তৈরি,{' '}
-              <strong>ভয়েস-টু-বাজার লগার</strong> (বাংলা, বাংলিশ ও ইংরেজি), গ্রুপ চ্যাটে{' '}
-              <code>@ai</code> প্রশ্নোত্তর এবং মাসিক PDF রিপোর্টে{' '}
-              <strong>এআই এক্সিকিউটিভ সামারি</strong> তৈরি করে। স্মার্ট কো-পাইলট কমান্ডের মাধ্যমে
-              আপনি মিল বা খরচ আপডেটের প্রস্তাব পেলেও আপনার সরাসরি{' '}
-              <strong>কনফার্মেশন ছাড়া কোনো হিসাব পরিবর্তন হয় না</strong> — পাশাপাশি হোমপেজে লগইন
-              ছাড়াই এর লাইভ ডেমো পরীক্ষা করা যায়।
+              Google Gemini চালিত <strong>নেক্সমেস এআই (NexMessAI)</strong> দুটি আলাদা ট্যাবে কাজ
+              করে: <strong>Shared Mess</strong> (মেসের সবার জন্য দৈনিক বাজার দর ও ফর্দ) এবং{' '}
+              <strong>Personal</strong> (একান্ত ব্যক্তিগত ব্যালেন্স প্রশ্নোত্তর ও ইংরেজি, বাংলা বা
+              বাংলিশে মিল/খরচ আপডেটের প্রস্তাব)। স্মার্ট কো-পাইলটে আপনার সরাসরি{' '}
+              <strong>কনফার্মেশন ছাড়া কোনো হিসাব পরিবর্তন হয় না</strong> — পাশাপাশি{' '}
+              <strong>ভয়েস-টু-বাজার লগার</strong>, গ্রুপ চ্যাটে <code>@ai</code>, মাসিক PDF
+              রিপোর্টে <strong>এআই এক্সিকিউটিভ সামারি</strong> এবং হোমপেজে লগইন ছাড়াই লাইভ ডেমো
+              পরীক্ষা করা যায়।
             </p>
           ),
         },
@@ -230,16 +230,17 @@ export default function FAQPage() {
         {
           question: 'What can NexMessAI do?',
           answerText:
-            'Powered by multi-tier Google Gemini AI and live market search, NexMessAI offers local price briefings, Voice-to-Bazaar logging, confirm-before-save Co-Pilot actions, AI Executive Summaries in monthly PDFs, @ai roommate chat answers, and a public landing sandbox.',
+            'Powered by multi-tier Google Gemini AI and live market search, NexMessAI offers dual Shared Mess & Personal chats, confirm-before-save Co-Pilot actions (English, Bengali & Banglish), Voice-to-Bazaar logging, AI Executive Summaries in monthly PDFs, @ai roommate chat answers, and a public landing sandbox.',
           answer: (
             <p>
               Powered by Google Gemini with live cached price search, <strong>NexMessAI</strong>{' '}
-              provides local grocery price briefings, <strong>Voice-to-Bazaar</strong> expense
-              parsing (English, Bengali &amp; Banglish), <strong>AI Executive Summaries</strong> in
-              monthly PDF statements, and <code>@ai</code> answers right inside Group Chat. Its
-              Natural-Language Action Co-Pilot lets you propose meal or expense updates with strict{' '}
-              <strong>confirm-before-save</strong> cards, Asia/Dhaka cut-off checks, and RBAC — and
-              visitors can test it live on the homepage without signing up.
+              splits into two dedicated threads: <strong>Shared Mess</strong> (for daily local market
+              briefings and group grocery planning) and <strong>Personal</strong> (private
+              balance/meal Q&amp;A plus the Natural-Language Action Co-Pilot in English, Bengali,
+              and Banglish with strict <strong>confirm-before-save</strong> cards, Asia/Dhaka
+              cut-off checks, and RBAC). It also powers <strong>Voice-to-Bazaar</strong> logging,{' '}
+              <strong>AI Executive Summaries</strong> in monthly PDFs, <code>@ai</code> Group Chat
+              replies, and a public landing-page demo.
             </p>
           ),
         },

@@ -1,17 +1,36 @@
 # 📋 NexMess — Development Progress Log
 
-> **Current Version:** `2.24.0` (`package.json` single source of truth via `APP_VERSION`)  
+> **Current Version:** `2.24.2` (`package.json` single source of truth via `APP_VERSION`)  
 > **Repository:** `KMSiam/NexMess` (`main`) · **Live App:** `https://www.nexmess.shop`  
 > **Companion Docs:** [ROADMAP.md](./ROADMAP.md) · [README.md](../README.md) · [SECURITY.md](./SECURITY.md)
 
 ---
 
-## 🚀 Session Log — December 11, 2026 (`v2.24.0`) — Dual NexMessAI Threads & Banglish Action Co-Pilot
+## 🚀 Session Log — December 11, 2026 (`v2.23.2` – `v2.24.2`) — Dual NexMessAI Threads, Co-Pilot Hardening & Landing UX
 
-- **Dual AI Chat Architecture (`Shared Mess` + `Personal`):**
-  - Split `/nexmess-ai` ([`AIMarketAssistant.tsx`](../src/pages/market/components/AIMarketAssistant.tsx)) via `SlidingTabs` into **Shared Mess** (default tab: Daily Bazaar Updates, shared prices/recipes/shopping lists) and **Personal** (private 1-on-1 `[YOU]` balance/meal Q&A, Confirm-Before-Save **Action Co-Pilot**, and Clear Chat).
+- **`v2.24.2` *(Docs & FAQ Sync)*:**
+  - Synchronized [`README.md`](../README.md), [`PROGRESS.md`](./PROGRESS.md), [`ROADMAP.md`](./ROADMAP.md), [`SECURITY.md`](./SECURITY.md), [`llms.txt`](../public/llms.txt), and [`FAQPage.tsx`](../src/pages/faq/FAQPage.tsx) with the `v2.23.2`–`v2.24.1` AI architecture, dual-thread RLS isolation, and security audit fixes.
+- **`v2.24.1` (`61ab3da`) — Co-Pilot Cut-off & Fallback Audit (`market-assistant` `v28`):**
+  - Tightened [`executeAiAction.ts`](../src/lib/executeAiAction.ts) so managers only bypass lunch (`10:00 AM` BST) / dinner (`4:00 PM` BST) cut-off locks when explicitly targeting another roommate (`targetUserId && targetUserId !== currentUserId`), preserving cut-off enforcement on managers' own meals.
+  - Added deterministic fallback reply formatting when `isActionCommand` returns valid JSON without `replyText` in [`supabase/functions/market-assistant/index.ts`](../supabase/functions/market-assistant/index.ts), deployed `market-assistant` `v28` (`ACTIVE`), and added `executeAiAction.test.ts` (4 unit tests).
+  - Live-verified Postgres constraints, RLS policies, and per-thread pruning trigger (`0` anomalous rows in `market_chat_messages`).
+- **`v2.24.0` (`d0f865d`) — Dual NexMessAI Threads & Banglish Action Co-Pilot:**
+  - Split `/nexmess-ai` ([`AIMarketAssistant.tsx`](../src/pages/market/components/AIMarketAssistant.tsx)) via `SlidingTabs` into **Shared Mess** (default tab: Daily Bazaar Updates, shared prices/recipes/shopping lists) and **Personal** (private 1-on-1 `[YOU]` balance/meal Q&A, Confirm-Before-Save **Action Co-Pilot**, and Clear Chat), backed by `AIMarketAssistant.test.tsx`.
   - Applied database migration [`dual_market_ai_chats_v2_24.sql`](../sql/dual_market_ai_chats_v2_24.sql): added `visibility` (`'shared' | 'personal'`), `owner_id`, scope-consistency `CHECK` constraints, hardened `SELECT` / `INSERT` / `DELETE` RLS policies (`owner_id = auth.uid()`, blocking client spoofing of `is_ai` / `is_daily_update`), and partitioned `clean_old_market_messages()` to retain 20 messages independently per shared mess thread and per personal user thread.
-  - Updated `market-assistant` Edge Function (`v27` live): scoped `scope: 'shared' | 'personal'`, blocked Action Co-Pilot and `[YOU]` personalization in Shared mode, and expanded `detectActionIntent()` / planner hints in [`actionPlanner.ts`](../supabase/functions/market-assistant/actionPlanner.ts) for Banglish meal commands (e.g. `"ajk rater meal ta add koro"`).
+  - Updated `market-assistant` Edge Function (`v27` → `v28`): scoped `scope: 'shared' | 'personal'`, blocked Action Co-Pilot and `[YOU]` personalization in Shared mode, and expanded `detectActionIntent()` / planner hints in [`actionPlanner.ts`](../supabase/functions/market-assistant/actionPlanner.ts) for Banglish meal commands (e.g. `"ajk rater meal ta add koro"`).
+- **`v2.23.3` (`ca7dc9b`) — Public Landing AI Widget Polish:**
+  - Fixed white text contrast (`text-white`), removed `border-l-4` corner artifact on AI chat bubbles, expanded sandbox chat height with header + Clear bar in [`TryNexMessAIWidget.tsx`](../src/components/landing/TryNexMessAIWidget.tsx), and added `TryNexMessAIWidget.test.tsx`.
+- **`v2.23.2` (`24b28c9`) — AI Security & Atomicity Hardening:**
+  - Enforced authoritative server DB snapshot lookup in `generate_pdf_summary`, hardened `extractTrustedClientIp` and `isValidIsoDate`, added unmount/abort/audio-size guards in `VoiceBazaarPanel.tsx`, made `assign_bazaar` atomic in [`executeAiAction.ts`](../src/lib/executeAiAction.ts), and switched `AIMarketAssistant.tsx` action card state to unique message ID keys.
+
+### Verification Snapshot (`v2.24.2`)
+
+- **Type-check (`npm run type-check`) & Lint (`npm run lint`):** `0` errors
+- **Unit Tests (`npm test`):** `25` test files, `142/142` tests passed
+- **Production Build (`npm run build`):** Built `dist/` and `dist/sw.js` (`89` precache entries)
+- **Supabase Cloud:** `market-assistant` Edge Function deployed at `v28` (`ACTIVE`), `public_demo` smoke-tested live with `gemini` provider, and `dual_market_ai_chats_v2_24.sql` schema/RLS verified live.
+
+---
 
 ## 🚀 Session Log — December 11, 2026 (`v2.23.0` – `v2.23.1`) — Massive NexMessAI Suite Expansion
 

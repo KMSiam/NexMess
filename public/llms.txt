@@ -18,7 +18,7 @@ NexMess helps roommates and mess managers track daily lunch and dinner meals wit
 - Daily meal toggles (Lunch & Dinner) with automatic 10:00 AM and 4:00 PM (UTC+6) cut-off timers and guest meal tracking.
 - Automated meal rate calculation, fixed utility splitting, floating quick calculator, peer-to-peer settlement summaries, and monthly PDF financial reports with AI Executive Summaries.
 - Voice-to-Bazaar Logger allowing bilingual English, Bengali (বাংলা), and Banglish voice or text expense parsing.
-- NexMessAI Assistant & Natural-Language Action Co-Pilot (with live cached market prices and confirm-before-save action cards respecting cut-offs and RBAC).
+- Dual NexMessAI Threads & Natural-Language Action Co-Pilot: a Shared Mess thread for daily local market briefings and shared group Q&A, plus a private Personal thread with live cached prices and English/Bengali/Banglish confirm-before-save action cards respecting Asia/Dhaka cut-offs and RBAC.
 - Weekly bazaar duty rotation and meal menu schedule.
 - Real-time group chat with `@ai` / `@nexmess` assistant mentions, pinned notice board, and compressed image sharing.
 - Full English and Bengali (বাংলা) localization with offline-ready PWA support.

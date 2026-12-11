@@ -1,7 +1,7 @@
 # 🗺️ NexMess — Commercialization & Production Scale Roadmap
 
 > **Target:** Transitioning NexMess from a high-performance MVP into a fully commercialized, revenue-generating SaaS platform.  
-> **Updated:** December 11, 2026 (`v2.23.1`)  
+> **Updated:** December 11, 2026 (`v2.24.2`)  
 > **Status:** Active Reference & Execution Guide · See [PROGRESS.md](./PROGRESS.md) for the chronological session changelog
 
 ---
@@ -10,11 +10,11 @@
 
 | Domain | Current Grade | Status | Notes |
 | :--- | :---: | :--- | :--- |
-| **UI/UX & Design** | **A+** | Polished (`v2.23.1`) | Warm Sage & Stone MD3 design system, smooth sidebar/drawer motion, animated `SelectDropdown` & `SlidingTabs`, floating `FinanceCalculator`, interactive landing AI sandbox. |
-| **System Architecture** | **A** | Robust | 3-tier architecture with Supabase PostgreSQL, hardened RLS multi-tenancy, modular Edge Functions (`market-assistant` v25 with Gemini/OpenRouter failover & Exa/Tavily cached live search). |
-| **Feature Completeness** | **A+** | Full AI Suite | Meal tracking, cut-off locks, `All Members` Day Breakdown modal, 5-tab finance suite + Voice-to-Bazaar Logger, AI Executive Summary PDFs, Group Chat with `@ai` mentions & pagination, NexMessAI Action Co-Pilot, and public AI demo. |
-| **Observability & Security** | **A** | Hardened (`v2.9.0`–`v2.23.1`) | Sentry/PostHog PII masking, XSS/URL guards, client auth hardening, SQL `v2.9.0` RLS/RPC hardening, per-IP demo rate limiting, RBAC & cut-off guards on Co-Pilot actions. |
-| **Reliability & Testing** | **A+** | Implemented | `134` unit tests passing across `22` files (Vitest), Playwright E2E suite, GitHub Actions CI (Node 24), dynamic `APP_VERSION` sync. |
+| **UI/UX & Design** | **A+** | Polished (`v2.24.2`) | Warm Sage & Stone MD3 design system, smooth sidebar/drawer motion, animated `SelectDropdown` & `SlidingTabs` (including Dual Shared Mess & Personal AI chats), floating `FinanceCalculator`, high-contrast interactive landing AI sandbox. |
+| **System Architecture** | **A** | Robust | 3-tier architecture with Supabase PostgreSQL, hardened RLS multi-tenancy (`dual_market_ai_chats_v2_24`), modular Edge Functions (`market-assistant` v28 with Gemini/OpenRouter failover & Exa/Tavily cached live search). |
+| **Feature Completeness** | **A+** | Full AI Suite | Meal tracking, cut-off locks, `All Members` Day Breakdown modal, 5-tab finance suite + Voice-to-Bazaar Logger, AI Executive Summary PDFs, Group Chat with `@ai` mentions & pagination, Dual-Thread NexMessAI Action Co-Pilot, and public AI demo. |
+| **Observability & Security** | **A** | Hardened (`v2.9.0`–`v2.24.1`) | Sentry/PostHog PII masking, XSS/URL guards, client auth hardening, SQL `v2.9.0` + `v2.24.0` RLS isolation, per-IP demo rate limiting, explicit target RBAC & cut-off guards on Co-Pilot actions. |
+| **Reliability & Testing** | **A+** | Implemented | `142` unit tests passing across `25` files (Vitest), Playwright E2E suite, GitHub Actions CI (Node 24), dynamic `APP_VERSION` sync. |
 | **Localization & Fonts** | **A+** | Implemented (Phase 4) | Full app-wide authentic Bengali localization across all AI & finance modules, Hind Siliguri + Noto Sans Bengali numerals typography, reactive theme synchronization. |
 | **Commercialization & Mobile** | **Planned** | Future Roadmap (Phases 5 & 2) | Google Play Store TWA Release & Regional Payment Gateways (bKash/Nagad) saved for future expansion. |
 
@@ -169,6 +169,7 @@
 | **Phase 4** | ✅ Complete: App-wide authentic Bengali localization, Hind Siliguri + Noto Sans Bengali digits, and reactive theme synchronization. |
 | **v2.0.0–v2.22.3** | ✅ Complete: Security hardening, `v2.9.0` RLS migrations, MD3 Sage & Stone design, sliding tabs & dropdowns, localized notifications, multi-tier Gemini/OpenRouter + Exa/Tavily cached market search, floating `FinanceCalculator`, and 15-message chat pagination. |
 | **v2.23.0–v2.23.1** | ✅ Complete: Massive NexMessAI expansion (Voice-to-Bazaar Logger, Natural-Language Action Co-Pilot, AI Executive Summary PDFs, `@ai`/`@nexmess` Roommate Chat, Public Landing AI Sandbox), Edge Function `v25` live, `134` tests (`22` suites), and full docs sync. |
-| **Next Up** | ⏳ Deploy `v2.23.1` frontend to Vercel (`www.nexmess.shop`) and monitor telemetry/quotas across the new AI endpoints. |
+| **v2.23.2–v2.24.2** | ✅ Complete: AI security/atomicity audit (`generate_pdf_summary` DB snapshot, `assign_bazaar`), landing AI sandbox contrast/UX overhaul, Dual Shared Mess & Personal AI chats (`dual_market_ai_chats_v2_24.sql` RLS + partitioned 20-msg retention), Banglish Co-Pilot & manager cut-off target guards, `market-assistant` `v28` live, `142` tests (`25` suites), and full docs sync. |
+| **Next Up** | ⏳ Deploy `v2.24.2` frontend to Vercel (`www.nexmess.shop`) and monitor telemetry/quotas across the new AI endpoints. |
 | **Future Plans** | 🔮 **Phase 5** (Play Store TWA) & **Phase 2** (Payment Gateways & Subscriptions) saved for future expansion. |
 | **Current Focus** | Production deployment sync, approved backend security rollouts, user onboarding, and stability. |
