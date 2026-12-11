@@ -114,13 +114,17 @@ export default function FAQPage() {
         {
           question: 'নেক্সমেস এআই (NexMessAI) কী কাজে লাগে?',
           answerText:
-            'Google Gemini চালিত নেক্সমেস এআই স্থানীয় বাজার দর অনুমান, বাজেট অনুযায়ী মেন্যু পরিকল্পনা এবং বাজারের ফর্দ তৈরিতে রিড-অনলি সহায়তা দেয়।',
+            'Google Gemini ও OpenRouter চালিত নেক্সমেস এআই লাইভ বাজার দর, ফর্দ তৈরি, ভয়েস-টু-বাজার লগার, গ্রুপ চ্যাটে @ai উত্তর, মাসিক PDF রিপোর্টের সারাংশ এবং আপনার কনফার্মেশন সাপেক্ষে স্মার্ট অ্যাকশন কো-পাইলট হিসেবে কাজ করে।',
           answer: (
             <p>
-              Google Gemini চালিত <strong>নেক্সমেস এআই</strong> আপনার মেসের এলাকা অনুযায়ী নিত্যপণ্যের
-              সম্ভাব্য বাজার দর, নির্ধারিত বাজেটে কয়েকজনের জন্য স্বাস্থ্যকর রান্নার মেন্যু এবং বাজারের
-              ফর্দ তৈরি করতে সাহায্য করে। নিরাপত্তার জন্য এটি কেবল রিড-অনলি (Read-only), অর্থাৎ এটি
-              আপনার মেসের হিসাব বা খরচে কোনো পরিবর্তন করতে পারে না।
+              Google Gemini চালিত <strong>নেক্সমেস এআই (NexMessAI)</strong> আপনার মেসের এলাকা
+              অনুযায়ী বাজার দর, ফর্দ তৈরি,{' '}
+              <strong>ভয়েস-টু-বাজার লগার</strong> (বাংলা, বাংলিশ ও ইংরেজি), গ্রুপ চ্যাটে{' '}
+              <code>@ai</code> প্রশ্নোত্তর এবং মাসিক PDF রিপোর্টে{' '}
+              <strong>এআই এক্সিকিউটিভ সামারি</strong> তৈরি করে। স্মার্ট কো-পাইলট কমান্ডের মাধ্যমে
+              আপনি মিল বা খরচ আপডেটের প্রস্তাব পেলেও আপনার সরাসরি{' '}
+              <strong>কনফার্মেশন ছাড়া কোনো হিসাব পরিবর্তন হয় না</strong> — পাশাপাশি হোমপেজে লগইন
+              ছাড়াই এর লাইভ ডেমো পরীক্ষা করা যায়।
             </p>
           ),
         },
@@ -226,13 +230,16 @@ export default function FAQPage() {
         {
           question: 'What can NexMessAI do?',
           answerText:
-            'Powered by Google Gemini, NexMessAI estimates local market prices, generates smart shopping lists, and helps plan balanced mess meals within your budget in strict read-only mode.',
+            'Powered by multi-tier Google Gemini AI and live market search, NexMessAI offers local price briefings, Voice-to-Bazaar logging, confirm-before-save Co-Pilot actions, AI Executive Summaries in monthly PDFs, @ai roommate chat answers, and a public landing sandbox.',
           answer: (
             <p>
-              Powered by Google Gemini, <strong>NexMessAI</strong> helps you estimate local market
-              prices based on your mess location, generate smart shopping lists, and plan balanced
-              meals within your daily budget. It operates strictly read-only and never modifies your
-              financial records.
+              Powered by Google Gemini with live cached price search, <strong>NexMessAI</strong>{' '}
+              provides local grocery price briefings, <strong>Voice-to-Bazaar</strong> expense
+              parsing (English, Bengali &amp; Banglish), <strong>AI Executive Summaries</strong> in
+              monthly PDF statements, and <code>@ai</code> answers right inside Group Chat. Its
+              Natural-Language Action Co-Pilot lets you propose meal or expense updates with strict{' '}
+              <strong>confirm-before-save</strong> cards, Asia/Dhaka cut-off checks, and RBAC — and
+              visitors can test it live on the homepage without signing up.
             </p>
           ),
         },

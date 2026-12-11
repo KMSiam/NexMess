@@ -1,7 +1,7 @@
 # 🗺️ NexMess — Commercialization & Production Scale Roadmap
 
 > **Target:** Transitioning NexMess from a high-performance MVP into a fully commercialized, revenue-generating SaaS platform.  
-> **Updated:** November 26, 2026 (`v2.4.0`)  
+> **Updated:** December 11, 2026 (`v2.23.1`)  
 > **Status:** Active Reference & Execution Guide · See [PROGRESS.md](./PROGRESS.md) for the chronological session changelog
 
 ---
@@ -10,12 +10,12 @@
 
 | Domain | Current Grade | Status | Notes |
 | :--- | :---: | :--- | :--- |
-| **UI/UX & Design** | **A+** | Polished (`v2.4.0`) | Modern Sage Green design system, smooth sidebar/drawer motion, single-line Settings slider, fixed chat/AI scroll, native mobile pull-to-refresh. |
-| **System Architecture** | **A-** | Robust | 3-tier architecture with Supabase PostgreSQL, RLS multi-tenancy, Edge Functions (retired `nexmess-next` & unused deps cleaned). |
-| **Feature Completeness** | **A** | Full MVP | Meal tracking, cut-off locks, `All Members` Day Breakdown modal, 5-tab finance suite, modal workflows, Activity filters, chat, AI market assistant. |
-| **Observability & Security** | **A-** | Hardened (`v2.0.0` Client) | Sentry/PostHog PII masking, XSS/URL guards, client auth hardening, Edge Function local patches; DB/Auth/Storage cloud migrations queued in [PROGRESS.md](./PROGRESS.md). |
-| **Reliability & Testing** | **A** | Implemented (Phase 3) | `38` unit tests passing across `8` files (Vitest), Playwright E2E suite, GitHub Actions CI, dynamic `APP_VERSION` sync. |
-| **Localization & Fonts** | **A+** | Implemented (Phase 4) | Full app-wide authentic Bengali localization, Hind Siliguri + Noto Sans Bengali numerals typography, reactive theme synchronization. |
+| **UI/UX & Design** | **A+** | Polished (`v2.23.1`) | Warm Sage & Stone MD3 design system, smooth sidebar/drawer motion, animated `SelectDropdown` & `SlidingTabs`, floating `FinanceCalculator`, interactive landing AI sandbox. |
+| **System Architecture** | **A** | Robust | 3-tier architecture with Supabase PostgreSQL, hardened RLS multi-tenancy, modular Edge Functions (`market-assistant` v25 with Gemini/OpenRouter failover & Exa/Tavily cached live search). |
+| **Feature Completeness** | **A+** | Full AI Suite | Meal tracking, cut-off locks, `All Members` Day Breakdown modal, 5-tab finance suite + Voice-to-Bazaar Logger, AI Executive Summary PDFs, Group Chat with `@ai` mentions & pagination, NexMessAI Action Co-Pilot, and public AI demo. |
+| **Observability & Security** | **A** | Hardened (`v2.9.0`–`v2.23.1`) | Sentry/PostHog PII masking, XSS/URL guards, client auth hardening, SQL `v2.9.0` RLS/RPC hardening, per-IP demo rate limiting, RBAC & cut-off guards on Co-Pilot actions. |
+| **Reliability & Testing** | **A+** | Implemented | `134` unit tests passing across `22` files (Vitest), Playwright E2E suite, GitHub Actions CI (Node 24), dynamic `APP_VERSION` sync. |
+| **Localization & Fonts** | **A+** | Implemented (Phase 4) | Full app-wide authentic Bengali localization across all AI & finance modules, Hind Siliguri + Noto Sans Bengali numerals typography, reactive theme synchronization. |
 | **Commercialization & Mobile** | **Planned** | Future Roadmap (Phases 5 & 2) | Google Play Store TWA Release & Regional Payment Gateways (bKash/Nagad) saved for future expansion. |
 
 ---
@@ -123,8 +123,8 @@
   - 20 AI market queries per month.
 - **Pro Tier (৳149/mo or ৳1,490/yr per mess)**:
   - Unlimited mess members.
-  - Unlimited Google Gemini 3.6 Flash AI assistant queries.
-  - Monthly PDF financial audit reports with export history.
+  - Unlimited multi-tier Google Gemini AI assistant, Voice-to-Bazaar, Co-Pilot actions, and `@ai` chat queries.
+  - Monthly PDF financial audit reports with AI Executive Summaries and export history.
   - Dedicated priority WhatsApp/email support.
 
 ### 2. Payment Gateway Integration
@@ -167,7 +167,8 @@
 | **Phase 1** | ✅ Complete: Sentry, PostHog, Edge rate-limiters & Cloudflare instructions installed. |
 | **Phase 3** | ✅ Complete: `38` Vitest unit tests (`8` suites), Playwright config, and GitHub Actions CI pipeline active. |
 | **Phase 4** | ✅ Complete: App-wide authentic Bengali localization, Hind Siliguri + Noto Sans Bengali digits, and reactive theme synchronization. |
-| **v2.0.0–v2.4.0** | ✅ Complete: Tech stack cleanup, client security hardening, dynamic `APP_VERSION`, multi-viewport UX polish, smooth sidebar, horizontal Settings tabs, NexMessAI/Chat scroll fix & mobile pull-to-refresh (tracked in [PROGRESS.md](./PROGRESS.md)). |
-| **Next Up** | ⏳ Deploy `v2.4.0` to Vercel (`www.nexmess.shop`), review/apply pending Supabase SQL/Edge/Auth/CSP security rollouts listed in [PROGRESS.md](./PROGRESS.md). |
+| **v2.0.0–v2.22.3** | ✅ Complete: Security hardening, `v2.9.0` RLS migrations, MD3 Sage & Stone design, sliding tabs & dropdowns, localized notifications, multi-tier Gemini/OpenRouter + Exa/Tavily cached market search, floating `FinanceCalculator`, and 15-message chat pagination. |
+| **v2.23.0–v2.23.1** | ✅ Complete: Massive NexMessAI expansion (Voice-to-Bazaar Logger, Natural-Language Action Co-Pilot, AI Executive Summary PDFs, `@ai`/`@nexmess` Roommate Chat, Public Landing AI Sandbox), Edge Function `v25` live, `134` tests (`22` suites), and full docs sync. |
+| **Next Up** | ⏳ Deploy `v2.23.1` frontend to Vercel (`www.nexmess.shop`) and monitor telemetry/quotas across the new AI endpoints. |
 | **Future Plans** | 🔮 **Phase 5** (Play Store TWA) & **Phase 2** (Payment Gateways & Subscriptions) saved for future expansion. |
 | **Current Focus** | Production deployment sync, approved backend security rollouts, user onboarding, and stability. |

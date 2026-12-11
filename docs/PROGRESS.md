@@ -1,8 +1,41 @@
 # 📋 NexMess — Development Progress Log
 
-> **Current Version:** `2.4.0` (`package.json` single source of truth via `APP_VERSION`)  
+> **Current Version:** `2.23.1` (`package.json` single source of truth via `APP_VERSION`)  
 > **Repository:** `KMSiam/NexMess` (`main`) · **Live App:** `https://www.nexmess.shop`  
 > **Companion Docs:** [ROADMAP.md](./ROADMAP.md) · [README.md](../README.md) · [SECURITY.md](./SECURITY.md)
+
+---
+
+## 🚀 Session Log — December 11, 2026 (`v2.23.0` – `v2.23.1`) — Massive NexMessAI Suite Expansion
+
+### Summary of New AI Capabilities (`v2.23.0`, Commit `9b7cc66`)
+
+| Feature | Module / Surface | Key Capabilities & Safeguards |
+| :--- | :--- | :--- |
+| **Voice-to-Bazaar Logger** | `ExpenseTab` (`VoiceBazaarPanel.tsx`) + `voiceBazaar.ts` | Bilingual **Bengali / Banglish / English** `MediaRecorder` audio capture (up to 45s) + optional live `SpeechRecognition` preview + typed Banglish note parser; auto-extracts items, quantities, category, and total amount via Gemini JSON mode (`parse_bazaar_voice`) and pre-fills the expense modal. |
+| **Natural-Language Action Co-Pilot** | `AIMarketAssistant.tsx`, `AiActionCards.tsx`, `executeAiAction.ts` + `actionPlanner.ts` | Converts imperative EN/Banglish/BN chat commands into **Confirm & Apply** action cards for `toggle_meal` (including guest counts & manager overrides), `add_expense`, and manager-only `post_notice` / `assign_bazaar`. Strictly enforces Asia/Dhaka cut-offs (`10:00 AM` lunch / `4:00 PM` dinner) and RBAC before proposing or saving. |
+| **AI Executive Summary in PDF Reports** | `reportPdf.ts`, `pdfAiSummary.ts`, `FinancePage.tsx`, `HistoryTab.tsx` + `pdfSummary.ts` | Generates WinAnsi ASCII-safe executive summary boxes (headline, 3 data-backed bullets, next-month recommendation) comparing against prior archived months, caches `aiSummary` inside `monthly_reports.summary`, and falls back deterministically when offline. |
+| **`@ai` / `@nexmess` in Roommate Chat** | `ChatPage.tsx`, `ChatBubble.tsx`, `chatUtils.ts` + `roommateChat.ts` | Adds a quick `@ai` mention button and live mention detection (`@ai` / `@nexmess`) inside Group Chat, inserting real-time `NexMessAI` Markdown replies (`sender_id: null`, `message_type: 'system'`) with recent message context. |
+| **Public "Try NexMessAI" Sandbox** | `LandingPage.tsx` (`TryNexMessAIWidget.tsx`) + `publicDemo.ts` | Guest-accessible interactive AI demo on the homepage with 3 Dhaka sample mess presets, quick prompts, read-only `market_price_cache` lookup, strict topic guardrails, and per-IP/global sliding-window rate limiting. |
+| **Edge Function & Router Upgrade** | `supabase/functions/market-assistant/` (`v25` live) | Extended `aiRouter.ts` with multimodal `inlineMedia` audio parts, `responseMimeType: 'application/json'`, and `extractJsonFromAiText`; deployed `market-assistant` `v25` to Supabase and verified `public_demo` live. |
+
+### Milestone Catch-Up Summary (`v2.5.0` → `v2.22.3`)
+
+| Version(s) | Commits | Highlights |
+| :--- | :--- | :--- |
+| **v2.5.0 – v2.9.3** | `5ffc250` (and prior) | Deployed `v2.9.0` RLS & invite hardening (`find_mess_by_code`, `has_mess_capacity`, `security_hardening_v2_9_0.sql`), native OS Share invites, and Today/Tomorrow bazaar badge alignment. |
+| **v2.10.0 – v2.16.0** | `e2937ec` → `cb4e304` | Vector PDF ledger redesign + lazy `jsPDF` loading (`v2.11.0`), expanded fixed-cost & food categories (`v2.12.0`–`v2.13.0`), unified MD3 Warm Sage & Stone color system (`v2.14.0`–`v2.14.1`), sliding tabs (`v2.15.0`), and animated `SelectDropdown` menus (`v2.16.0`). |
+| **v2.17.0 – v2.18.4** | `5b2909f` → `4969ce1` | Overhauled localized notification routing & push pipeline (`v2.17.0`), selective high-signal events & paginated notification center (`v2.18.0`–`v2.18.1`), Lucide meal/routine icons (`v2.18.2`), first-click routing & loader hardening (`v2.18.3`), and CI Node 24 upgrade (`v2.18.4`). |
+| **v2.19.0 – v2.21.1** | `e7b36be` → `b8ebeeb` | Multi-tier Gemini (`gemini-3.5-flash-lite` primary) & OpenRouter failover (`v2.19.0`–`v2.19.1`), free Exa/Tavily live market search with 6h `market_price_cache` (`v2.20.0`), dated briefings with clickable sources + full member read-only mess context (`v2.21.0`), and developer profile metadata (`v2.21.1`). |
+| **v2.22.0 – v2.22.3** | `cd068d6` → `6b8dd94` | Floating `FinanceCalculator` widget with member split & history (`v2.22.0`), business profile verification tags (`v2.22.1`–`v2.22.2`), and 15-message continuous scroll-up pagination in Group Chat (`v2.22.3`). |
+| **v2.23.1** | *(this update)* | Synchronized `README.md`, `docs/PROGRESS.md`, `docs/ROADMAP.md`, `docs/SECURITY.md`, `public/llms.txt`, and `FAQPage.tsx` with the `v2.23.0` AI suite. |
+
+### Verification Snapshot (`v2.23.1`)
+- **Typecheck (`npm run type-check`):** Passed (`0` errors)
+- **Lint (`npm run lint`):** Passed (`0` errors; `6` pre-existing warnings in `analytics.ts`, `sentry.ts`, `main.tsx`)
+- **Unit Tests (`npm test`):** `22` test files, `134/134` tests passed (including `aiFeatures.test.ts`, `aiRouter.test.ts`, `marketSearch.test.ts`, `messContext.test.ts`, `reportPdf.test.ts`, `ChatPage.test.tsx`, `FinanceCalculator.test.tsx`, `i18n.test.ts`, `security.test.ts`, `version.test.ts`)
+- **Production Build (`npm run build`):** Passed (`tsc -b && vite build`, `dist/sw.js` with `89` PWA precache entries)
+- **Supabase Cloud:** `market-assistant` Edge Function deployed at `v25` (`ACTIVE`), `public_demo` live-verified with `gemini-3.5-flash-lite`.
 
 ---
 
@@ -46,7 +79,7 @@
 
 ---
 
-### Verification Snapshot (`v2.4.0`)
+### Verification Snapshot (`v2.4.0` — Historical)
 - **Typecheck (`npm run type-check`):** Passed (`0` errors)
 - **Lint (`npm run lint`):** Passed (`0` errors; `6` pre-existing warnings in `analytics.ts`, `sentry.ts`, `main.tsx`)
 - **Unit Tests (`npm test`):** `8` test files, `38/38` tests passed (`analytics`, `cutoff`, `fileValidator`, `finance`, `i18n`, `security`, `theme`, `version`)
