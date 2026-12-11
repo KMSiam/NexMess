@@ -7,14 +7,14 @@
 ### 📖 [Read the NexMess Project Showcase Report (PDF)](./docs/NexMess_Report/NexMess_Report.pdf) | [Interactive HTML Guide](./docs/NexMess_Report/NexMess_Report.html)
 
 [![Live Web Application](https://img.shields.io/badge/Live_App-nexmess.shop-10B981?style=for-the-badge&logo=googlechrome&logoColor=white)](https://www.nexmess.shop/)
-[![App Version](https://img.shields.io/badge/Version-2.24.2-3A5643?style=for-the-badge)](./package.json)
+[![App Version](https://img.shields.io/badge/Version-2.24.5-3A5643?style=for-the-badge)](./package.json)
 [![Project Showcase Report PDF](https://img.shields.io/badge/Project_Report-PDF-red?style=for-the-badge&logo=adobeacrobatreader&logoColor=white)](./docs/NexMess_Report/NexMess_Report.pdf)
 [![React 19](https://img.shields.io/badge/React-19.2-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Supabase Cloud](https://img.shields.io/badge/Supabase-PostgreSQL-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white)](https://supabase.com/)
 [![Gemini AI](https://img.shields.io/badge/Gemini_AI-NexMessAI_Suite-4285F4?style=for-the-badge&logo=googlegemini&logoColor=white)](https://ai.google.dev/)
 [![Tailwind CSS v4](https://img.shields.io/badge/Tailwind-CSS_v4-38B2AC?style=for-the-badge&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
-[![Vitest](https://img.shields.io/badge/Vitest-142_Unit_Tests-6E9F18?style=for-the-badge&logo=vitest&logoColor=white)](https://vitest.dev/)
+[![Vitest](https://img.shields.io/badge/Vitest-154_Unit_Tests-6E9F18?style=for-the-badge&logo=vitest&logoColor=white)](https://vitest.dev/)
 [![CI Pipeline](https://github.com/KMSiam/NexMess/actions/workflows/ci.yml/badge.svg)](https://github.com/KMSiam/NexMess/actions/workflows/ci.yml)
 
 ---
@@ -44,11 +44,11 @@ NexMess is designed as a cloud-native 3-tier application:
   - **Expenses Tab + Voice-to-Bazaar Logger**: Itemized daily grocery/bill costs with client-side compressed receipt photo uploads, plus **Voice-to-Bazaar Logger** (`VoiceBazaarPanel`) supporting spoken audio (`MediaRecorder` + optional `SpeechRecognition`) or pasted text in **Bengali, Banglish, or English** to auto-extract items, quantities, category, and total amount.
   - **Deposits Tab**: Member payments with dual-sided Member Confirmation & Manager verification workflows.
   - **Fixed Costs Tab**: Shared utility expenses (apartment rent, Wi-Fi, maid/cook, gas) split evenly across active members in the month.
-  - **Summary & History Tabs + AI Executive Summary PDFs**: Dependency-free **Visual Spending Breakdown**, live member balances, greedy debt settlement recommendations, automated monthly ledger archives, and one-click **vector PDF statements** (`jsPDF` & `jspdf-autotable`) featuring an **AI Executive Summary** card (with deterministic fallback if offline and archived report caching).
+  - **Summary & History Tabs + AI Executive Summary PDFs**: Dependency-free **Visual Spending Breakdown**, live member balances, greedy debt settlement recommendations, automated monthly ledger archives, and one-click **vector PDF statements** (`jsPDF` & `jspdf-autotable`) reconciling bazaar vs. other shared expenses alongside a manager-cached **AI Executive Summary** card (with deterministic fallback if offline).
   - **Floating Quick Calculator**: Built-in finance calculator widget (`FinanceCalculator`) with per-member equal split (`÷ members`) and calculation history.
 - 🤖 **Dual-Thread NexMessAI Co-Pilot, Live Market Search & Public Landing Sandbox**:
   - **Shared Mess vs. Personal AI Chats**: Split `/nexmess-ai` into two RLS-isolated threads with independent 20-message retention — **Shared Mess** (default tab: 7:00 AM BST daily bazaar briefings, Exa/Tavily cached local prices, shared recipes/lists) and **Personal** (private 1-on-1 `[YOU]` balance/meal Q&A, Clear Chat, and confirmable Co-Pilot actions).
-  - **Natural-Language Action Co-Pilot**: Resilient multi-tier AI (`gemini-3.5-flash-lite` primary, Gemini model/key rotation, OpenRouter free failover) converting EN/Banglish/BN requests in Personal mode into **confirm-before-save action cards** (`toggle_meal`, `add_expense`, manager-only `post_notice` and `assign_bazaar`) with strict Asia/Dhaka cut-offs (`10:00 AM` / `4:00 PM`) and member RBAC.
+  - **Natural-Language Action Co-Pilot**: Resilient multi-tier AI (`gemini-3.5-flash-lite` primary, Gemini model/key rotation, OpenRouter free failover) converting EN/Banglish/BN requests in Personal mode into **confirm-before-save action cards** (`toggle_meal`, `add_expense`, manager-only `post_notice` and `assign_bazaar`) validated against server-authoritative Asia/Dhaka clock cut-offs (`10:00 AM` / `4:00 PM`) and member RBAC.
   - **Public "Try NexMessAI" Sandbox**: Guest-friendly interactive demo on the landing page (`TryNexMessAIWidget`) with high-contrast UX, sample Dhaka mess presets, read-only price cache lookups, and per-IP/global rate limiting.
 - 🛒 **Marketplace & Rotating Bazaar Roster** — Shared household shopping workflow combined with an automated 7-day round-robin bazaar duty calendar and timezone-accurate Today/Tomorrow dashboard badges.
 - 🍲 **Meal Routines & Weekly Preferences** — Day-by-day weekly menu planner mapped to localized food names and category icons.
@@ -57,7 +57,7 @@ NexMess is designed as a cloud-native 3-tier application:
 - 🌐 **Full Bilingual EN/BN Localization & Localized Notifications** — Seamless English and Bengali UI switching (`en.json` / `bn.json`), localized digits (`toBengaliDigits`), self-hosted **Inter**, **Hind Siliguri**, and **Noto Sans Bengali** fonts, dynamically localized notification alerts (`notifications.ts`), and synchronized light/dark themes.
 - 🗜️ **Automatic Client-Side Image Compression** — Lightweight HTML5 Canvas resizing/WebP compression (`fileValidator.ts`) before uploads across profile avatars, mess avatars, expense receipts, and chat images to save mobile bandwidth and storage.
 - 📲 **Installable PWA & Web Push Notifications** — Progressive Web App with Workbox service worker caching and automated background Web Push alerts.
-- 🛡️ **Hardened RLS, Security Headers & Observability** — Multi-tenant PostgreSQL Row Level Security (`security_hardening_v2_9_0.sql`: `find_mess_by_code` RPC, scoped `profiles`/`messes`/`notifications`/`deposits`/`mess_members` RLS, `meals` delete cut-off guard, `is_verified` trigger protection, pinned `search_path`, and `5 MB` chat-media limits), strict CSP & security headers in `vercel.json`, SEO/LLM metadata (`public/llms.txt`), **Sentry** error tracking, and **PostHog** analytics.
+- 🛡️ **Hardened RLS, Security Headers & Observability** — Multi-tenant PostgreSQL Row Level Security (`security_hardening_v2_9_0.sql`, `dual_market_ai_chats_v2_24.sql`, and `fix_verification_rls_v2_24.sql` blocking stale left-member managers from reading `verifications` docs), insert-before-deactivate notices & receipt storage rollback, `sanitizeAppError` error masking, strict CSP & security headers in `vercel.json`, SEO/LLM metadata (`public/llms.txt`), **Sentry** error tracking, and **PostHog** analytics.
 
 ---
 
@@ -122,6 +122,7 @@ NexMess/
 ├── sql/                     # PostgreSQL database schemas, triggers & RLS migrations
 │   ├── market_ai_assistant.sql      # AI chat table & triggers
 │   ├── dual_market_ai_chats_v2_24.sql # Dual Shared/Personal AI thread scope, RLS & 20-msg retention
+│   ├── fix_verification_rls_v2_24.sql # Blocks stale left-member managers from viewing verification docs
 │   ├── market_price_cache_v2_20.sql # Persistent L2 cache for Exa/Tavily live market prices
 │   ├── meal_cutoff_trigger.sql      # Automated cut-off enforcement
 │   ├── monthly_reports.sql          # Monthly report calculation functions
@@ -143,7 +144,7 @@ NexMess/
 │   └── types/               # TypeScript interfaces & database definitions
 ├── supabase/
 │   └── functions/           # Supabase Deno Edge Functions
-│       ├── market-assistant/        # Modular Gemini/OpenRouter AI suite (chat, Co-Pilot, voice, PDF summary, @ai chat, public demo, Exa/Tavily search)
+│       ├── market-assistant/        # Modular Gemini/OpenRouter AI suite v29 (dual chat, Co-Pilot, voice, PDF summary, @ai chat, public demo, Exa/Tavily search)
 │       ├── send-push/               # Web Push dispatcher
 │       ├── send-feedback-email/     # User feedback email delivery via Resend
 │       └── morning-reminder/        # Automated morning meal & AI bazaar briefing cron
@@ -235,6 +236,7 @@ NexMess uses PostgreSQL with Row Level Security (RLS). Run the provided SQL scri
    - `sql/meal_cutoff_trigger.sql`: Creates automated database triggers enforcing 10:00 AM / 4:00 PM meal cut-off locks.
    - `sql/market_ai_assistant.sql`: Sets up the table for the AI Market Assistant messages.
    - `sql/dual_market_ai_chats_v2_24.sql`: Adds `visibility` (`'shared' | 'personal'`), `owner_id`, scope-consistency RLS policies, and partitioned 20-message pruning for dual NexMessAI chats.
+   - `sql/fix_verification_rls_v2_24.sql`: Updates the `storage.objects` `verifications` `SELECT` policy so managers of a former mess (`status = 'left'`) cannot view or sign a departed member's private identity documents.
    - `sql/market_price_cache_v2_20.sql`: Creates the `market_price_cache` table for 6-hour area-level Exa/Tavily price caching.
    - `sql/push_subscriptions.sql`: Creates the push notification subscription table.
    - `sql/monthly_reports.sql`: Adds calculation routines for monthly ledger statements.
@@ -275,7 +277,7 @@ If you wish to enable browser Web Push notifications:
 ### Step 6: Supabase Edge Functions & AI Assistant (Optional)
 
 NexMess includes edge functions in `supabase/functions/`:
-- `market-assistant`: Powers NexMessAI (dual Shared Mess & Personal chats, Action Co-Pilot, Voice-to-Bazaar parser, PDF Executive Summary, `@ai` group chat replies, and public landing sandbox) using **Google Gemini AI** + OpenRouter failover.
+- `market-assistant` (`v29`): Powers NexMessAI (dual Shared Mess & Personal chats, server-authoritative Asia/Dhaka Action Co-Pilot, manager-only `generate_daily_update` & PDF `force_refresh`, Voice-to-Bazaar parser, PDF Executive Summary, `@ai` group chat replies, and public landing sandbox) using **Google Gemini AI** + OpenRouter failover.
 - `send-push`: Sends Web Push notifications to subscribed devices.
 - `send-feedback-email`: Sends user feedback emails via **Resend**.
 - `morning-reminder`: Cron worker for morning meal reminders.
@@ -365,7 +367,7 @@ npm run preview
 | :--- | :--- | :--- |
 | `npm run dev` | `vite` | Starts local hot-reloading dev server at `http://localhost:5173` |
 | `npm run build` | `tsc -b && vite build` | Type-checks codebase and builds minified production bundle in `dist/` |
-| `npm test` | `vitest run` | Runs all 142 unit tests across 25 suites (AI chat/actions/features/router/search/context, landing AI widget, PDF reports, finance, calculator, chat, cutoff, invite, i18n, compression, notifications, version, security & analytics) |
+| `npm test` | `vitest run` | Runs all 154 unit tests across 25 suites (AI chat/actions/features/router/search/context, landing AI widget, PDF reports, finance, calculator, chat, cutoff, invite, i18n, compression, notifications, version, security & analytics) |
 | `npm run test:watch` | `vitest` | Runs Vitest in interactive watch mode for live test-driven development |
 | `npm run test:coverage`| `vitest run --coverage` | Generates detailed code test coverage reports |
 | `npm run test:e2e` | `playwright test` | Runs Playwright browser end-to-end smoke & navigation test suite |

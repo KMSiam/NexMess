@@ -1,8 +1,29 @@
 # 📋 NexMess — Development Progress Log
 
-> **Current Version:** `2.24.2` (`package.json` single source of truth via `APP_VERSION`)  
+> **Current Version:** `2.24.5` (`package.json` single source of truth via `APP_VERSION`)  
 > **Repository:** `KMSiam/NexMess` (`main`) · **Live App:** `https://www.nexmess.shop`  
 > **Companion Docs:** [ROADMAP.md](./ROADMAP.md) · [README.md](../README.md) · [SECURITY.md](./SECURITY.md)
+
+---
+
+## 🚀 Session Log — December 11, 2026 (`v2.24.3` – `v2.24.5`) — Swarm Security, Timezone & UI/UX Hardening
+
+- **`v2.24.5` *(Docs Sync & Release Report)*:**
+  - Synchronized [`README.md`](../README.md), [`PROGRESS.md`](./PROGRESS.md), [`ROADMAP.md`](./ROADMAP.md), and [`SECURITY.md`](./SECURITY.md) with `v2.24.3`–`v2.24.4` security, timezone, finance, AI, and storage RLS updates, and verified [`llms.txt`](../public/llms.txt), [`FAQPage.tsx`](../src/pages/faq/FAQPage.tsx), and [`securityAudit.md`](./securityAudit.md).
+- **`v2.24.4` (`4e5dc86`) — Full Swarm Security, Logic, Timezone & UI/UX Hardening (`market-assistant` `v29`):**
+  - **Live Storage RLS & Edge Function Hardening (`v29`):** Applied [`fix_verification_rls_v2_24.sql`](../sql/fix_verification_rls_v2_24.sql) live on `storage.objects` so managers of a member's former mess (`status = 'left'`) can no longer read or sign private `verifications` documents (`owner_membership.status IN ('approved', 'pending')`). Updated [`supabase/functions/market-assistant/index.ts`](../supabase/functions/market-assistant/index.ts) and [`actionPlanner.ts`](../supabase/functions/market-assistant/actionPlanner.ts) and deployed `market-assistant` `v29` (`ACTIVE`): enforced manager-only `generate_daily_update` and PDF `force_refresh` / `aiSummary` caching (`monthly_reports`), and validated Co-Pilot meal/bazaar cut-offs against server-authoritative `dhakaClock.dateStr`.
+  - **Client Error Masking & Data Atomicity:** Enforced `sanitizeAppError()` across [`executeAiAction.ts`](../src/lib/executeAiAction.ts), [`push.ts`](../src/lib/push.ts), [`useDashboardData.ts`](../src/hooks/useDashboardData.ts), [`useFinanceData.ts`](../src/hooks/useFinanceData.ts), [`authStore.ts`](../src/stores/authStore.ts), [`messStore.ts`](../src/stores/messStore.ts), and page components (`AIMarketAssistant`, `NotificationBell`, `MealsPage`, `BazaarSchedule`, `MemberManagement`, `ActivityLogPage`, `ChatPage`). Implemented insert-before-deactivate notice posting (in [`DashboardPage.tsx`](../src/pages/dashboard/DashboardPage.tsx) and `executeAiAction.ts`), orphan-mess rollback on `createMess` membership insert failure (`messStore.ts`), and receipt storage cleanup rollback (`rollbackReceipt`) on expense insert failure in [`FinancePage.tsx`](../src/pages/finance/FinancePage.tsx).
+  - **Asia/Dhaka Timezone & Finance Reconciliation:** Added `dhakaDateStr()`, `getMonthBoundsDhaka()`, `isActiveFinanceMember()`, and `partitionMonthlyExpenses()` in [`src/lib/utils.ts`](../src/lib/utils.ts), keeping finance queries, left-member boundaries, meal calendars, and deposits/expenses aligned to `Asia/Dhaka` (`UTC+6`). Fixed PDF/Summary reconciliation in `FinancePage.tsx` so `bazaarExpenses` feed Section 4 (`dailyExpenses`) and `totalExpenses` (`totalBazaarExpenses`), while `otherExpenses` roll into `fixedCosts` / `totalFixed` without duplication.
+  - **UI/UX, Accessibility & Test Expansion:** Added Escape dismissal, ARIA dialog attributes, and focus restoration to [`ConfirmDialog.tsx`](../src/components/ConfirmDialog.tsx), `MealsPage.tsx`, `BazaarSchedule.tsx`, and `MemberManagement.tsx`; fixed async loading/disabled states and mobile truncation across finance/dashboard/settings views; expanded Vitest coverage to **154/154 tests across 25 suites** (`cutoff.test.ts`, `executeAiAction.test.ts`, `finance.test.ts`, `aiFeatures.test.ts`, `AIMarketAssistant.test.tsx`, `dataLoading.test.tsx`), with `dist/sw.js` generating **90 PWA precache entries**.
+- **`v2.24.3` (`15855e5`) — Disambiguate `market_chat_messages` Profiles Join (`PGRST201`):**
+  - Fixed PostgREST `PGRST201` ambiguous relationship error on `/nexmess-ai` refresh by specifying `profiles!market_chat_messages_sender_id_fkey(username, avatar_url)` in [`AIMarketAssistant.tsx`](../src/pages/market/components/AIMarketAssistant.tsx), added sanitized error toast handling on fetch failure, and added regression assertions in [`AIMarketAssistant.test.tsx`](../src/pages/market/components/__tests__/AIMarketAssistant.test.tsx).
+
+### Verification Snapshot (`v2.24.4` / Pre-`v2.24.5` Docs Release)
+
+- **Type-check (`npm run type-check`) & Lint (`npm run lint`):** `0` errors (`6` pre-existing warnings in `analytics.ts`, `sentry.ts`, `main.tsx`)
+- **Unit Tests (`npm test`):** `25` test files, `154/154` tests passed
+- **Production Build (`npm run build`):** `3271` modules transformed, `dist/sw.js` generated with `90` PWA precache entries
+- **Supabase Cloud:** `sql/fix_verification_rls_v2_24.sql` applied live on `storage.objects`; `market-assistant` Edge Function deployed at `v29` (`ACTIVE`).
 
 ---
 
@@ -116,24 +137,10 @@
 
 ## ⏳ Next Up / Pending Actions (For Next Session)
 
-### High Priority — Production Rollout & Security Approvals
-- [ ] **Deploy `v2.4.0` Frontend to Vercel (`www.nexmess.shop`):** Push live build so all UX, version, scroll, and mobile pull-to-refresh updates take effect on production.
-- [ ] **Supabase SQL Security Migrations *(Requires Review/Approval)*:**
-  - Lock down `archive_monthly_report` / `cron_archive_previous_month` execution and add `is_mess_member` checks to `calculate_member_balance` / `calculate_meal_rate` (`SEC-001`, `SEC-006`).
-  - Replace permissive `SELECT USING (true)` on `profiles` / `messes` (`SEC-005`, add `find_mess_by_code` RPC).
-  - Protect `profiles.is_verified` via trigger & stop OAuth auto-verify (`SEC-007`), close `meals` delete cut-off & financial CHECK constraints (`SEC-008`), guard `deposits` / `mess_members` / `max_members` / `monthly_reports` / soft-delete RLS (`SEC-019`).
-  - Pin `search_path` on 14 DB functions & add policy/revoke on `monthly_reports_cron_log` (`SEC-016`, `SEC-026`).
-- [ ] **Synchronize & Deploy Hardened Edge Functions (`SEC-002`, `SEC-009`, `SEC-010`, `SEC-015`):**
-  - Provision `INTERNAL_PUSH_SECRET`, `CRON_SECRET`, and `ALLOWED_ORIGIN` in Supabase Vault/Edge Secrets and update `tr_send_push_notification()` + `morning-bazaar-reminder` cron headers before deploying all 4 Edge Functions.
-- [ ] **Supabase Auth, Headers & Storage Migration (`SEC-012`, `SEC-018`, `SEC-020`):**
-  - Enable **Leaked Password Protection** in Supabase Auth settings.
-  - Add security headers (`X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `CSP Report-Only` -> enforcing CSP) in `vercel.json`.
-  - Add file size/MIME limits on `chat-media` and plan signed-URL migration before toggling `receipts` & `chat-media` buckets private.
-- [ ] **Rotate Legacy Neon Password (if applicable):** Verify in Neon Console that any legacy cluster credentials from retired `nexmess-next/scripts/*.mjs` are rotated or deleted.
-
-### Medium Priority — Telemetry, Billing & Tooling
-- [ ] **PostHog `400` Ingestion Check:** Verify `VITE_POSTHOG_KEY` & `VITE_POSTHOG_HOST` in Vercel against the PostHog US project settings.
-- [ ] **Gemini Search Grounding Quota:** Refill Google Cloud/Gemini billing prepayment if live search grounding prices in `NexMessAI` show fallback notices.
+### High Priority — Operational & Security Rollout Notes
+- [ ] **`morning-reminder` Strict `CRON_SECRET` Rollout:** Provision `CRON_SECRET` in Supabase Edge Secrets and update the `morning-bazaar-reminder` `pg_cron` job (`sql/morning_cron.sql`) to send `x-cron-secret`, removing reliance on the legacy anon-key fallback when `CRON_SECRET` is unset (`supabase/functions/morning-reminder/index.ts`).
+- [ ] **`chat-media` & `receipts` Private Signed-URL Migration (`SEC-012`):** Migrate `chat-media` (and `receipts`) from `public: true` + `getPublicUrl()` to `public: false` storage buckets storing object paths and issuing short-lived `createSignedUrl()` URLs protected by `storage.objects` RLS (matching `verifications`).
+- [ ] **Supabase Auth & Billing Checks:** Verify Supabase **Leaked Password Protection** in Auth settings, confirm PostHog ingestion credentials (`VITE_POSTHOG_KEY` / `VITE_POSTHOG_HOST`), and monitor Gemini/OpenRouter quota usage on `market-assistant` `v29`.
 - [ ] **Playwright Local Binary:** Run `npx playwright install chromium` locally before running `npm run test:e2e`.
 - [ ] **Optional Enhancement:** Add quick self-service guest `+`/`-` popover directly inside the `/meals` `My Meals` monthly calendar.
 
