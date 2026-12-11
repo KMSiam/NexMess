@@ -13,6 +13,25 @@ export interface ExecuteAiActionContext {
   approvedMemberIds: string[]
 }
 
+function isValidCalendarDate(dateStr?: string | null): dateStr is string {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false
+  const [y, m, d] = dateStr.split('-').map(Number)
+  if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return false
+  const dt = new Date(Date.UTC(y, m - 1, d))
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() + 1 === m &&
+    dt.getUTCDate() === d
+  )
+}
+
+function normalizeGuestCount(n: number | undefined): number | undefined {
+  if (n === undefined) return undefined
+  const rounded = Math.trunc(Number(n))
+  if (!Number.isFinite(rounded)) return 0
+  return Math.max(0, Math.min(20, rounded))
+}
+
 export async function executeProposedAiAction(
   action: ProposedAiAction,
   ctx: ExecuteAiActionContext
@@ -23,9 +42,18 @@ export async function executeProposedAiAction(
 
   if (action.type === 'toggle_meal') {
     const p = action.payload
+    if (!isValidCalendarDate(p.date)) {
+      return { ok: false, error: 'Invalid calendar date.' }
+    }
+    if (p.targetUserId !== ctx.currentUserId && !ctx.approvedMemberIds.includes(p.targetUserId)) {
+      return { ok: false, error: 'Target user is not an approved member of this mess.' }
+    }
     if (!p.isOverride && p.targetUserId !== ctx.currentUserId) {
       return { ok: false, error: 'Only Mess Managers can edit another member’s meals.' }
     }
+
+    const guestLunch = normalizeGuestCount(p.guest_lunch)
+    const guestDinner = normalizeGuestCount(p.guest_dinner)
 
     if (p.isOverride) {
       if (!ctx.isManager) {
@@ -45,8 +73,8 @@ export async function executeProposedAiAction(
         p_date: p.date,
         p_lunch: p.lunch ?? existing?.lunch ?? false,
         p_dinner: p.dinner ?? existing?.dinner ?? false,
-        p_guest_lunch: p.guest_lunch ?? existing?.guest_lunch ?? 0,
-        p_guest_dinner: p.guest_dinner ?? existing?.guest_dinner ?? 0,
+        p_guest_lunch: guestLunch ?? existing?.guest_lunch ?? 0,
+        p_guest_dinner: guestDinner ?? existing?.guest_dinner ?? 0,
       })
 
       if (error) return { ok: false, error: error.message }
@@ -59,14 +87,14 @@ export async function executeProposedAiAction(
     }
 
     if (
-      (p.lunch !== undefined || p.guest_lunch !== undefined) &&
+      (p.lunch !== undefined || guestLunch !== undefined) &&
       isMealCutoffPassed(p.date, 'lunch')
     ) {
       return { ok: false, error: 'Lunch cut-off (10:00 AM Asia/Dhaka) has passed.' }
     }
 
     if (
-      (p.dinner !== undefined || p.guest_dinner !== undefined) &&
+      (p.dinner !== undefined || guestDinner !== undefined) &&
       isMealCutoffPassed(p.date, 'dinner')
     ) {
       return { ok: false, error: 'Dinner cut-off (4:00 PM Asia/Dhaka) has passed.' }
@@ -79,8 +107,8 @@ export async function executeProposedAiAction(
     }
     if (p.lunch !== undefined) patch.lunch = p.lunch
     if (p.dinner !== undefined) patch.dinner = p.dinner
-    if (p.guest_lunch !== undefined) patch.guest_lunch = p.guest_lunch
-    if (p.guest_dinner !== undefined) patch.guest_dinner = p.guest_dinner
+    if (guestLunch !== undefined) patch.guest_lunch = guestLunch
+    if (guestDinner !== undefined) patch.guest_dinner = guestDinner
 
     const { error } = await supabase
       .from('meals')
@@ -92,6 +120,9 @@ export async function executeProposedAiAction(
 
   if (action.type === 'add_expense') {
     const p = action.payload
+    if (p.date && !isValidCalendarDate(p.date)) {
+      return { ok: false, error: 'Invalid calendar date.' }
+    }
     const validation = validateForm(expenseSchema, {
       amount: Number(p.amount),
       category: p.category,
@@ -109,7 +140,7 @@ export async function executeProposedAiAction(
       category: validation.data.category,
       expense_type: validation.data.category === 'bazaar' ? 'bazaar' : 'other',
       created_by: ctx.currentUserId,
-      date: p.date || dhakaToday(),
+      date: p.date && isValidCalendarDate(p.date) ? p.date : dhakaToday(),
       receipt_url: null,
     })
 
@@ -125,6 +156,9 @@ export async function executeProposedAiAction(
     const noticeText = action.payload.message.trim()
     if (!noticeText) {
       return { ok: false, error: 'Notice message cannot be empty.' }
+    }
+    if (noticeText.length > 500) {
+      return { ok: false, error: 'Notice cannot exceed 500 characters.' }
     }
 
     await supabase
@@ -171,26 +205,55 @@ export async function executeProposedAiAction(
       return { ok: false, error: 'Only Mess Managers can assign bazaar duty.' }
     }
     const p = action.payload
-    if (!p.user_id) {
-      return { ok: false, error: 'Could not resolve target member.' }
+    if (!p.user_id || !ctx.approvedMemberIds.includes(p.user_id)) {
+      return { ok: false, error: 'Target user is not an approved member of this mess.' }
+    }
+    if (!isValidCalendarDate(p.assigned_date)) {
+      return { ok: false, error: 'Invalid calendar date.' }
+    }
+    if (p.assigned_date < dhakaToday()) {
+      return { ok: false, error: 'Cannot assign bazaar duty to a past date.' }
     }
 
-    await supabase
+    const { data: existingRows, error: fetchErr } = await supabase
       .from('market_schedules')
-      .delete()
+      .select('id, user_id')
       .eq('mess_id', ctx.messId)
       .eq('assigned_date', p.assigned_date)
 
-    const { error } = await supabase.from('market_schedules').upsert(
-      {
-        mess_id: ctx.messId,
-        user_id: p.user_id,
-        assigned_date: p.assigned_date,
-      },
-      { onConflict: 'mess_id,user_id,assigned_date' }
-    )
+    if (fetchErr) return { ok: false, error: fetchErr.message }
 
-    if (error) return { ok: false, error: error.message }
+    const rows = existingRows ?? []
+    if (rows.length === 1 && rows[0].user_id === p.user_id) {
+      return {
+        ok: true,
+        message: `${p.username} is already assigned for bazaar duty on ${p.assigned_date}.`,
+      }
+    }
+
+    // Insert/upsert the new assignment first so an insert failure never wipes an existing schedule
+    if (!rows.some((r) => r.user_id === p.user_id)) {
+      const { error: upsertErr } = await supabase.from('market_schedules').upsert(
+        {
+          mess_id: ctx.messId,
+          user_id: p.user_id,
+          assigned_date: p.assigned_date,
+        },
+        { onConflict: 'mess_id,user_id,assigned_date' }
+      )
+      if (upsertErr) return { ok: false, error: upsertErr.message }
+    }
+
+    const displacedIds = rows.filter((r) => r.user_id !== p.user_id).map((r) => r.id)
+    if (displacedIds.length > 0) {
+      const { error: delErr } = await supabase
+        .from('market_schedules')
+        .delete()
+        .in('id', displacedIds)
+        .eq('mess_id', ctx.messId)
+      if (delErr) return { ok: false, error: delErr.message }
+    }
+
     return {
       ok: true,
       message: `Assigned ${p.username} for bazaar duty on ${p.assigned_date}.`,

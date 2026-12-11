@@ -45,12 +45,14 @@ import {
 import {
   buildActionPlannerInstructions,
   detectActionIntent,
+  isValidIsoDate,
   validateAndBuildProposedActions,
   type ProposedAiAction,
 } from './actionPlanner.ts'
 import {
   buildPdfSummaryPrompt,
   normalizePdfAiSummary,
+  sanitizeWinAnsiAscii,
   type PdfSummarySnapshotInput,
 } from './pdfSummary.ts'
 import {
@@ -61,6 +63,7 @@ import {
 import {
   buildPublicDemoSystemPrompt,
   checkDemoRateLimit,
+  extractTrustedClientIp,
   SAMPLE_DEMO_AREA_SNAPSHOT,
 } from './publicDemo.ts'
 
@@ -182,14 +185,6 @@ function addDaysIso(dateStr: string, delta: number): string {
   return dt.toISOString().slice(0, 10)
 }
 
-function extractClientIp(req: Request): string {
-  const cfIp = req.headers.get('cf-connecting-ip')?.trim()
-  if (cfIp) return cfIp
-  const forwarded = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
-  if (forwarded) return forwarded
-  return 'anonymous'
-}
-
 Deno.serve(async (req) => {
   const CORS = getCorsHeaders(req)
   if (req.method === 'OPTIONS') {
@@ -233,7 +228,7 @@ Deno.serve(async (req) => {
 
     // ─── PUBLIC LANDING DEMO BRANCH (Strictly Sandboxed, IP Rate-Limited) ───
     if (action === 'public_demo') {
-      const clientIp = extractClientIp(req)
+      const clientIp = extractTrustedClientIp(req.headers)
       if (!checkDemoRateLimit(clientIp)) {
         return new Response(
           JSON.stringify({
@@ -377,9 +372,9 @@ Deno.serve(async (req) => {
       })
     }
 
-    if (date_str !== undefined && (typeof date_str !== 'string' || !DATE_REGEX.test(date_str))) {
+    if (date_str !== undefined && !isValidIsoDate(date_str)) {
       return new Response(
-        JSON.stringify({ error: 'Invalid date_str format (expected YYYY-MM-DD)' }),
+        JSON.stringify({ error: 'Invalid date_str calendar date (expected valid YYYY-MM-DD)' }),
         {
           status: 400,
           headers: { ...CORS, 'Content-Type': 'application/json' },
@@ -578,18 +573,33 @@ Deno.serve(async (req) => {
           : null
 
       // Return cached archived AI summary immediately if present (unless force_refresh)
-      let existingArchivedRow: { id: string; summary: Record<string, unknown> } | null = null
+      let existingArchivedRow: { id: string; month: string; summary: Record<string, unknown> } | null = null
       if (reportId) {
         const { data: repRow } = await serviceSupabase
           .from('monthly_reports')
-          .select('id, summary')
+          .select('id, month, summary')
           .eq('id', reportId)
           .eq('mess_id', mess_id)
           .maybeSingle()
 
-        if (repRow && repRow.summary && typeof repRow.summary === 'object') {
+        if (!repRow) {
+          return new Response(JSON.stringify({ error: 'Archived report not found.' }), {
+            status: 404,
+            headers: { ...CORS, 'Content-Type': 'application/json' },
+          })
+        }
+
+        if (repRow.month && repRow.month !== month) {
+          return new Response(JSON.stringify({ error: 'Archived report month mismatch.' }), {
+            status: 400,
+            headers: { ...CORS, 'Content-Type': 'application/json' },
+          })
+        }
+
+        if (repRow.summary && typeof repRow.summary === 'object') {
           existingArchivedRow = {
             id: repRow.id,
+            month: repRow.month || month,
             summary: repRow.summary as Record<string, unknown>,
           }
           if (!body.force_refresh) {
@@ -607,52 +617,119 @@ Deno.serve(async (req) => {
         }
       }
 
-      const snap = body.snapshot
-      if (!snap || typeof snap !== 'object') {
-        return new Response(JSON.stringify({ error: 'Report snapshot is required.' }), {
-          status: 400,
-          headers: { ...CORS, 'Content-Type': 'application/json' },
-        })
+      const safeNonNeg = (val: unknown) => {
+        const n = Number(val)
+        return Number.isFinite(n) && n >= 0 ? Math.min(n, 1_000_000_000) : 0
       }
 
-      // Fetch previous archived month for natural comparison if caller didn't pass one
-      let previousMonthCompare = snap.previousMonth ?? null
-      if (!previousMonthCompare) {
-        const { data: prevReport } = await serviceSupabase
-          .from('monthly_reports')
-          .select('month, summary')
-          .eq('mess_id', mess_id)
-          .lt('month', month)
-          .order('month', { ascending: false })
-          .limit(1)
-          .maybeSingle()
-
-        if (prevReport?.summary && typeof prevReport.summary === 'object') {
-          const ps = prevReport.summary as Record<string, unknown>
-          previousMonthCompare = {
-            month: prevReport.month,
-            totalExpenses: Number(ps.totalExpenses || 0),
-            mealRate: Number(ps.mealRate || 0),
-            totalMeals: Number(ps.totalMeals || 0),
+      // Build authoritative input strictly from archived DB summary when report_id exists
+      let promptInput: PdfSummarySnapshotInput
+      if (existingArchivedRow) {
+        const s = existingArchivedRow.summary
+        const categoryTotals = new Map<string, number>()
+        if (Array.isArray(s.dailyExpenses)) {
+          for (const rawItem of s.dailyExpenses) {
+            if (!rawItem || typeof rawItem !== 'object') continue
+            const item = rawItem as Record<string, unknown>
+            const amt = safeNonNeg(item.amount)
+            if (amt <= 0) continue
+            const cat = sanitizeWinAnsiAscii(String(item.category || 'other'), 32).toLowerCase() || 'other'
+            categoryTotals.set(cat, (categoryTotals.get(cat) || 0) + amt)
           }
+        }
+        const archivedTopCategories = Array.from(categoryTotals.entries())
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 5)
+          .map(([category, amount]) => ({ category, amount }))
+
+        const balancesArr = Array.isArray(s.balances) ? s.balances : []
+        const nonZeroBalances = balancesArr.filter((rawBal) => {
+          if (!rawBal || typeof rawBal !== 'object') return false
+          const b = rawBal as Record<string, unknown>
+          const net = Number(b.netBalance ?? b.net ?? b.balance ?? 0)
+          return Number.isFinite(net) && Math.abs(net) >= 1
+        }).length
+
+        promptInput = {
+          month,
+          messName: sanitizeWinAnsiAscii(mess.name || 'NexMess', 60) || 'NexMess',
+          totalExpenses: safeNonNeg(s.totalExpenses),
+          totalDeposits: safeNonNeg(s.totalDeposits),
+          totalFixed: safeNonNeg(s.totalFixed),
+          mealRate: safeNonNeg(s.mealRate),
+          totalMeals: safeNonNeg(s.totalMeals),
+          memberCount: safeNonNeg(s.financeMembersCount || balancesArr.length),
+          settlementCount: nonZeroBalances > 1 ? nonZeroBalances - 1 : nonZeroBalances,
+          topExpenseCategories: archivedTopCategories,
+          previousMonth: null,
+        }
+      } else {
+        const snap = body.snapshot
+        if (!snap || typeof snap !== 'object') {
+          return new Response(JSON.stringify({ error: 'Report snapshot is required.' }), {
+            status: 400,
+            headers: { ...CORS, 'Content-Type': 'application/json' },
+          })
+        }
+        const liveCats = Array.isArray(snap.topExpenseCategories)
+          ? snap.topExpenseCategories
+              .filter((c) => c && typeof c === 'object')
+              .slice(0, 6)
+              .map((c) => ({
+                category: sanitizeWinAnsiAscii(String(c.category || 'other'), 32) || 'other',
+                amount: safeNonNeg(c.amount),
+              }))
+          : []
+        const prevSnap = snap.previousMonth
+        const sanitizedClientPrev =
+          prevSnap &&
+          typeof prevSnap === 'object' &&
+          typeof prevSnap.month === 'string' &&
+          MONTH_REGEX.test(prevSnap.month)
+            ? {
+                month: prevSnap.month,
+                totalExpenses: safeNonNeg(prevSnap.totalExpenses),
+                mealRate: safeNonNeg(prevSnap.mealRate),
+                totalMeals: safeNonNeg(prevSnap.totalMeals),
+              }
+            : null
+
+        promptInput = {
+          month,
+          messName: sanitizeWinAnsiAscii(mess.name || 'NexMess', 60) || 'NexMess',
+          totalExpenses: safeNonNeg(snap.totalExpenses),
+          totalDeposits: safeNonNeg(snap.totalDeposits),
+          totalFixed: safeNonNeg(snap.totalFixed),
+          mealRate: safeNonNeg(snap.mealRate),
+          totalMeals: safeNonNeg(snap.totalMeals),
+          memberCount: safeNonNeg(snap.memberCount),
+          settlementCount: safeNonNeg(snap.settlementCount),
+          topExpenseCategories: liveCats,
+          previousMonth: sanitizedClientPrev,
         }
       }
 
-      const pdfPrompt = buildPdfSummaryPrompt({
-        month,
-        messName: mess.name || snap.messName || 'NexMess',
-        totalExpenses: Number(snap.totalExpenses || 0),
-        totalDeposits: Number(snap.totalDeposits || 0),
-        totalFixed: Number(snap.totalFixed || 0),
-        mealRate: Number(snap.mealRate || 0),
-        totalMeals: Number(snap.totalMeals || 0),
-        memberCount: Number(snap.memberCount || 0),
-        settlementCount: Number(snap.settlementCount || 0),
-        topExpenseCategories: Array.isArray(snap.topExpenseCategories)
-          ? snap.topExpenseCategories
-          : [],
-        previousMonth: previousMonthCompare,
-      })
+      // Prefer previous archived month from DB for comparison
+      const { data: prevReport } = await serviceSupabase
+        .from('monthly_reports')
+        .select('month, summary')
+        .eq('mess_id', mess_id)
+        .lt('month', month)
+        .order('month', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+
+      if (prevReport?.summary && typeof prevReport.summary === 'object') {
+        const ps = prevReport.summary as Record<string, unknown>
+        promptInput.previousMonth = {
+          month: prevReport.month,
+          totalExpenses: safeNonNeg(ps.totalExpenses),
+          mealRate: safeNonNeg(ps.mealRate),
+          totalMeals: safeNonNeg(ps.totalMeals),
+        }
+      }
+
+      const pdfPrompt = buildPdfSummaryPrompt(promptInput)
 
       const pdfAiRes = await generateWithFallback({
         config: routeConfig,
@@ -1288,24 +1365,36 @@ No intros, no filler. Straight to the data.`,
       )
     }
 
+    let savedMessageId: string | null = null
     if (action === 'generate_daily_update') {
-      await serviceSupabase.from('market_chat_messages').insert({
-        mess_id,
-        text: responseText,
-        is_ai: true,
-        is_daily_update: true,
-      })
+      const { data: savedRow } = await serviceSupabase
+        .from('market_chat_messages')
+        .insert({
+          mess_id,
+          text: responseText,
+          is_ai: true,
+          is_daily_update: true,
+        })
+        .select('id')
+        .maybeSingle()
+      savedMessageId = savedRow?.id ?? null
     } else if (message) {
-      await serviceSupabase.from('market_chat_messages').insert({
-        mess_id,
-        text: responseText,
-        is_ai: true,
-      })
+      const { data: savedRow } = await serviceSupabase
+        .from('market_chat_messages')
+        .insert({
+          mess_id,
+          text: responseText,
+          is_ai: true,
+        })
+        .select('id')
+        .maybeSingle()
+      savedMessageId = savedRow?.id ?? null
     }
 
     return new Response(
       JSON.stringify({
         text: responseText,
+        savedMessageId,
         proposed_actions: proposedActions,
         provider: aiResult.provider,
         model: aiResult.model,

@@ -12,6 +12,7 @@ import {
 } from '../../../supabase/functions/market-assistant/voiceBazaar.ts'
 import {
   detectActionIntent,
+  isValidIsoDate,
   validateAndBuildProposedActions,
 } from '../../../supabase/functions/market-assistant/actionPlanner.ts'
 import {
@@ -26,6 +27,7 @@ import {
   checkDemoRateLimit,
   clearDemoRateLimitForTest,
   DEMO_MAX_PER_IP,
+  extractTrustedClientIp,
 } from '../../../supabase/functions/market-assistant/publicDemo.ts'
 import { buildDeterministicPdfSummary } from '../pdfAiSummary'
 import type { ReportData } from '../reportSettlements'
@@ -283,5 +285,47 @@ describe('Roommate Chat @ai and Public Demo rate limits', () => {
     expect(checkDemoRateLimit('203.0.113.5', baseTime + 10_000)).toBe(false)
     // Different IP still allowed
     expect(checkDemoRateLimit('203.0.113.6', baseTime + 10_000)).toBe(true)
+  })
+
+  it('rejects impossible ISO calendar dates and blocks invalid action dates', () => {
+    expect(isValidIsoDate('2026-12-11')).toBe(true)
+    expect(isValidIsoDate('2024-02-29')).toBe(true)
+    expect(isValidIsoDate('2026-02-29')).toBe(false)
+    expect(isValidIsoDate('2026-02-31')).toBe(false)
+    expect(isValidIsoDate('2026-13-01')).toBe(false)
+    expect(isValidIsoDate('not-a-date')).toBe(false)
+
+    const members = [{ user_id: 'u-1', username: 'Siam', role: 'manager', status: 'approved' }]
+    const actions = validateAndBuildProposedActions({
+      rawActions: [
+        { type: 'toggle_meal', date: '2026-02-31', lunch: true },
+        { type: 'assign_bazaar', username: 'Siam', assigned_date: '2026-02-31' },
+        { type: 'toggle_meal', target_username: 'GhostUser', date: '2026-12-12', dinner: true },
+      ],
+      askingUserId: 'u-1',
+      callerUsername: 'Siam',
+      callerRole: 'manager',
+      approvedMembers: members,
+      targetDate: '2026-12-11',
+      dhakaHour: 9,
+    })
+
+    expect(actions).toHaveLength(3)
+    expect(actions.every((a) => a.status === 'blocked')).toBe(true)
+  })
+
+  it('ignores spoofable cf-connecting-ip and leftmost x-forwarded-for client headers', () => {
+    const spoofedHeaders = new Headers({
+      'cf-connecting-ip': '198.51.100.99',
+      'x-forwarded-for': '203.0.113.1, 10.0.0.5, 198.51.100.42',
+    })
+    expect(extractTrustedClientIp(spoofedHeaders)).toBe('198.51.100.42')
+
+    const xRealIpHeaders = new Headers({
+      'cf-connecting-ip': '198.51.100.99',
+      'x-real-ip': '192.0.2.15',
+      'x-forwarded-for': '203.0.113.1, 198.51.100.42',
+    })
+    expect(extractTrustedClientIp(xRealIpHeaders)).toBe('192.0.2.15')
   })
 })

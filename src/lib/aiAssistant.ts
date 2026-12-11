@@ -84,6 +84,7 @@ export type ProposedAiAction =
 
 export interface MarketAssistantChatResponse {
   text: string
+  savedMessageId?: string | null
   proposed_actions?: ProposedAiAction[]
   provider?: 'gemini' | 'openrouter'
   model?: string

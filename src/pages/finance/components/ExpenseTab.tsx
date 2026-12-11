@@ -181,7 +181,14 @@ export default function ExpenseTab({
                   onParsed={(parsed) => {
                     if (parsed.amount > 0) setExpAmount(String(parsed.amount))
                     if (parsed.description) setExpDesc(parsed.description)
-                    if (parsed.category) setExpCategory(parsed.category)
+                    if (
+                      parsed.category &&
+                      (EXPENSE_CATEGORY_KEYS as readonly string[]).includes(parsed.category)
+                    ) {
+                      setExpCategory(parsed.category)
+                    } else if (parsed.category) {
+                      setExpCategory('bazaar')
+                    }
                   }}
                 />
               )}

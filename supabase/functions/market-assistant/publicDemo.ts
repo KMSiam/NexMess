@@ -1,3 +1,17 @@
+export function extractTrustedClientIp(headers: Headers): string {
+  const realIp = headers.get('x-real-ip')?.trim()
+  if (realIp) return realIp
+  const forwarded = headers.get('x-forwarded-for')
+  if (forwarded) {
+    const parts = forwarded
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean)
+    if (parts.length > 0) return parts[parts.length - 1]
+  }
+  return 'anonymous'
+}
+
 export const DEMO_RATE_WINDOW_MS = 10 * 60 * 1000 // 10 minutes
 export const DEMO_MAX_PER_IP = 6
 export const DEMO_MAX_GLOBAL = 60

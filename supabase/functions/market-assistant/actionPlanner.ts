@@ -87,6 +87,17 @@ export interface RawAiProposedAction {
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/
 
+export function isValidIsoDate(dateStr?: string | null): dateStr is string {
+  if (!dateStr || typeof dateStr !== 'string' || !DATE_REGEX.test(dateStr)) return false
+  const [y, m, d] = dateStr.split('-').map(Number)
+  const dt = new Date(Date.UTC(y, m - 1, d))
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  )
+}
+
 const ACTION_INTENT_PATTERNS: RegExp[] = [
   // Meal toggles & guest meals (EN, Banglish, BN)
   /\b(turn\s*(on|off)|switch\s*(on|off)|toggle|cancel|skip|enable|disable|set|mark|update|change)\b.{0,35}\b(lunch|dinner|meal|meals|guests?)\b/i,
@@ -168,6 +179,16 @@ function clampGuestCount(val: unknown): number | undefined {
   return Math.max(0, Math.min(20, Math.round(num)))
 }
 
+function resolveExplicitOrDefaultDate(
+  explicitDate: string | undefined | null,
+  fallbackDate: string
+): { valid: true; date: string } | { valid: false; invalidValue: string } {
+  const clean = typeof explicitDate === 'string' ? explicitDate.trim() : ''
+  if (!clean) return { valid: true, date: fallbackDate }
+  if (isValidIsoDate(clean)) return { valid: true, date: clean }
+  return { valid: false, invalidValue: clean }
+}
+
 function resolveMemberByName(
   approvedMembers: MessMemberInfo[],
   rawName?: string | null
@@ -198,26 +219,14 @@ export function validateAndBuildProposedActions(params: {
     const raw = item as RawAiProposedAction
 
     if (raw.type === 'toggle_meal') {
-      const targetDate =
-        typeof raw.date === 'string' && DATE_REGEX.test(raw.date) ? raw.date : params.targetDate
+      const dateCheck = resolveExplicitOrDefaultDate(raw.date, params.targetDate)
+      const targetDate = dateCheck.valid ? dateCheck.date : dateCheck.invalidValue
 
-      const requestedTarget =
-        typeof raw.target_username === 'string' && raw.target_username.trim()
-          ? resolveMemberByName(params.approvedMembers, raw.target_username)
-          : undefined
-
-      const targetMember =
-        requestedTarget ||
-        params.approvedMembers.find((m) => m.user_id === params.askingUserId) || {
-          user_id: params.askingUserId,
-          username: params.callerUsername,
-          role: params.callerRole,
-          status: 'approved',
-        }
-
-      const isOtherMember =
-        Boolean(raw.target_username?.trim()) &&
-        targetMember.user_id !== params.askingUserId
+      const rawTargetName =
+        typeof raw.target_username === 'string' ? raw.target_username.trim() : ''
+      const requestedTarget = rawTargetName
+        ? resolveMemberByName(params.approvedMembers, rawTargetName)
+        : undefined
 
       const lunch = typeof raw.lunch === 'boolean' ? raw.lunch : undefined
       const dinner = typeof raw.dinner === 'boolean' ? raw.dinner : undefined
@@ -233,11 +242,48 @@ export function validateAndBuildProposedActions(params: {
         continue
       }
 
+      if (rawTargetName && !requestedTarget) {
+        result.push({
+          id: makeActionId(idx, 'toggle_meal'),
+          type: 'toggle_meal',
+          status: 'blocked',
+          blockReason: `Could not match "${rawTargetName}" to an approved mess member.`,
+          label: 'Update Meal Plan',
+          summary: `${rawTargetName} · ${targetDate}`,
+          payload: {
+            targetUserId: '',
+            targetUsername: rawTargetName,
+            isOverride: false,
+            date: targetDate,
+            ...(lunch !== undefined ? { lunch } : {}),
+            ...(dinner !== undefined ? { dinner } : {}),
+            ...(guest_lunch !== undefined ? { guest_lunch } : {}),
+            ...(guest_dinner !== undefined ? { guest_dinner } : {}),
+          },
+        })
+        continue
+      }
+
+      const targetMember =
+        requestedTarget ||
+        params.approvedMembers.find((m) => m.user_id === params.askingUserId) || {
+          user_id: params.askingUserId,
+          username: params.callerUsername,
+          role: params.callerRole,
+          status: 'approved',
+        }
+
+      const isOtherMember =
+        Boolean(rawTargetName) && targetMember.user_id !== params.askingUserId
+
       let status: 'ready' | 'blocked' = 'ready'
       let blockReason: string | undefined
       let isOverride = false
 
-      if (isOtherMember && !isManager) {
+      if (!dateCheck.valid) {
+        status = 'blocked'
+        blockReason = `Invalid calendar date (${dateCheck.invalidValue}).`
+      } else if (isOtherMember && !isManager) {
         status = 'blocked'
         blockReason = 'Only Mess Managers can edit another member’s meals.'
       } else if (targetDate < params.targetDate) {
@@ -305,13 +351,16 @@ export function validateAndBuildProposedActions(params: {
         typeof raw.description === 'string' && raw.description.trim()
           ? raw.description.trim().slice(0, 500)
           : `${category} expense`
-      const date =
-        typeof raw.date === 'string' && DATE_REGEX.test(raw.date) ? raw.date : params.targetDate
+      const dateCheck = resolveExplicitOrDefaultDate(raw.date, params.targetDate)
+      const date = dateCheck.valid ? dateCheck.date : dateCheck.invalidValue
 
       result.push({
         id: makeActionId(idx, 'add_expense'),
         type: 'add_expense',
-        status: 'ready',
+        status: dateCheck.valid ? 'ready' : 'blocked',
+        ...(!dateCheck.valid
+          ? { blockReason: `Invalid calendar date (${dateCheck.invalidValue}).` }
+          : {}),
         label: 'Log Expense',
         summary: `৳${roundedAmount} · ${category} · ${description}`,
         payload: {
@@ -341,10 +390,8 @@ export function validateAndBuildProposedActions(params: {
     }
 
     if (raw.type === 'assign_bazaar') {
-      const assignedDate =
-        typeof raw.assigned_date === 'string' && DATE_REGEX.test(raw.assigned_date)
-          ? raw.assigned_date
-          : params.targetDate
+      const dateCheck = resolveExplicitOrDefaultDate(raw.assigned_date, params.targetDate)
+      const assignedDate = dateCheck.valid ? dateCheck.date : dateCheck.invalidValue
 
       const member = resolveMemberByName(params.approvedMembers, raw.username)
       if (!member) {
@@ -366,7 +413,10 @@ export function validateAndBuildProposedActions(params: {
 
       let status: 'ready' | 'blocked' = 'ready'
       let blockReason: string | undefined
-      if (!isManager) {
+      if (!dateCheck.valid) {
+        status = 'blocked'
+        blockReason = `Invalid calendar date (${dateCheck.invalidValue}).`
+      } else if (!isManager) {
         status = 'blocked'
         blockReason = 'Only Mess Managers can assign or modify bazaar duties.'
       } else if (assignedDate < params.targetDate) {

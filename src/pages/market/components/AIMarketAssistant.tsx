@@ -69,7 +69,7 @@ export default function AIMarketAssistant() {
   const [loading, setLoading] = useState(false)
   const [showMobileInfo, setShowMobileInfo] = useState(false)
   const [copiedId, setCopiedId] = useState<string | null>(null)
-  const [actionPlansByText, setActionPlansByText] = useState<Record<string, ProposedAiAction[]>>({})
+  const [actionPlansByMsgId, setActionPlansByMsgId] = useState<Record<string, ProposedAiAction[]>>({})
   const [appliedActionIds, setAppliedActionIds] = useState<Record<string, boolean>>({})
   const [dismissedActionIds, setDismissedActionIds] = useState<Record<string, boolean>>({})
 
@@ -189,19 +189,20 @@ export default function AIMarketAssistant() {
         session.access_token
       )
 
+      const aiMessageId = res.savedMessageId || `temp-ai-${crypto.randomUUID()}`
+
       if (res.proposed_actions && res.proposed_actions.length > 0 && res.text) {
-        setActionPlansByText((prev) => ({
+        setActionPlansByMsgId((prev) => ({
           ...prev,
-          [res.text]: res.proposed_actions!,
+          [aiMessageId]: res.proposed_actions!,
         }))
       }
 
       if (res.text) {
-        const tempAiId = `temp-ai-${crypto.randomUUID()}`
         setMessages((prev) => [
           ...prev,
           {
-            id: tempAiId,
+            id: aiMessageId,
             text: res.text,
             is_ai: true,
             is_daily_update: false,
@@ -669,9 +670,9 @@ export default function AIMarketAssistant() {
                           {m.is_ai ? (
                             <>
                               <MarkdownRenderer text={m.text} />
-                              {actionPlansByText[m.text] && (
+                              {actionPlansByMsgId[m.id] && (
                                 <AiActionCards
-                                  actions={actionPlansByText[m.text]}
+                                  actions={actionPlansByMsgId[m.id]}
                                   appliedIds={appliedActionIds}
                                   dismissedIds={dismissedActionIds}
                                   onConfirm={handleConfirmAction}

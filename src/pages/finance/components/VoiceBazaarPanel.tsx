@@ -106,12 +106,18 @@ export default function VoiceBazaarPanel({
   const chunksRef = useRef<BlobPart[]>([])
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const liveTranscriptRef = useRef('')
+  const unmountedRef = useRef(false)
+  const cancelledRecordingRef = useRef(false)
+  const parseAbortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
     setExpanded(initialExpanded)
   }, [initialExpanded])
 
-  const cleanupMedia = () => {
+  const cleanupMedia = (cancelRecording = false) => {
+    if (cancelRecording) {
+      cancelledRecordingRef.current = true
+    }
     if (timerRef.current) {
       clearInterval(timerRef.current)
       timerRef.current = null
@@ -124,16 +130,36 @@ export default function VoiceBazaarPanel({
       }
       speechRef.current = null
     }
+    const activeRecorder = mediaRecorderRef.current
+    if (activeRecorder) {
+      if (cancelRecording) {
+        activeRecorder.ondataavailable = null
+        activeRecorder.onstop = null
+      }
+      if (activeRecorder.state !== 'inactive') {
+        try {
+          activeRecorder.stop()
+        } catch {
+          // Ignore stop errors if already stopped
+        }
+      }
+      mediaRecorderRef.current = null
+    }
     if (mediaStreamRef.current) {
       mediaStreamRef.current.getTracks().forEach((track) => track.stop())
       mediaStreamRef.current = null
     }
-    mediaRecorderRef.current = null
+    if (cancelRecording) {
+      chunksRef.current = []
+    }
   }
 
   useEffect(() => {
+    unmountedRef.current = false
     return () => {
-      cleanupMedia()
+      unmountedRef.current = true
+      parseAbortRef.current?.abort()
+      cleanupMedia(true)
     }
   }, [])
 
@@ -142,7 +168,10 @@ export default function VoiceBazaarPanel({
     audio_base64?: string
     audio_mime_type?: string
   }) => {
-    if (!messId || !accessToken) return
+    if (!messId || !accessToken || unmountedRef.current) return
+    parseAbortRef.current?.abort()
+    const controller = new AbortController()
+    parseAbortRef.current = controller
     setParsing(true)
     try {
       const res = await callMarketAssistant<ParseVoiceBazaarResponse>(
@@ -152,8 +181,10 @@ export default function VoiceBazaarPanel({
           language_hint: languageHint,
           ...payload,
         },
-        accessToken
+        accessToken,
+        controller.signal
       )
+      if (unmountedRef.current || controller.signal.aborted) return
       setParsedPreview(res.parsed)
       if (res.parsed.transcript) {
         setNoteText(res.parsed.transcript)
@@ -167,9 +198,21 @@ export default function VoiceBazaarPanel({
           : t('finance.voice.parsedLowConfidence')
       )
     } catch (err) {
+      if (
+        unmountedRef.current ||
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === 'AbortError')
+      ) {
+        return
+      }
       toast.error(sanitizeAppError(err, t('finance.voice.parseError')))
     } finally {
-      setParsing(false)
+      if (parseAbortRef.current === controller) {
+        parseAbortRef.current = null
+      }
+      if (!unmountedRef.current) {
+        setParsing(false)
+      }
     }
   }
 
@@ -178,7 +221,7 @@ export default function VoiceBazaarPanel({
     if (recorder && recorder.state !== 'inactive') {
       recorder.stop()
     } else {
-      cleanupMedia()
+      cleanupMedia(false)
       setRecording(false)
     }
   }
@@ -239,6 +282,7 @@ export default function VoiceBazaarPanel({
         }
       }
 
+      cancelledRecordingRef.current = false
       recorder.ondataavailable = (e) => {
         if (e.data && e.data.size > 0) {
           chunksRef.current.push(e.data)
@@ -246,10 +290,14 @@ export default function VoiceBazaarPanel({
       }
 
       recorder.onstop = () => {
+        if (unmountedRef.current || cancelledRecordingRef.current) {
+          cleanupMedia(true)
+          return
+        }
         const finalMime = recorder.mimeType || mimeType || 'audio/webm'
         const blob = new Blob(chunksRef.current, { type: finalMime })
         const capturedTranscript = liveTranscriptRef.current.trim()
-        cleanupMedia()
+        cleanupMedia(false)
         setRecording(false)
 
         if (blob.size < 400 && !capturedTranscript) {
@@ -259,6 +307,15 @@ export default function VoiceBazaarPanel({
 
         void (async () => {
           const base64 = await blobToBase64(blob)
+          if (unmountedRef.current || cancelledRecordingRef.current) return
+          if (base64.length > 3_100_000) {
+            if (capturedTranscript) {
+              await parseWithAi({ transcript: capturedTranscript })
+            } else {
+              toast.error(t('finance.voice.parseError'))
+            }
+            return
+          }
           await parseWithAi({
             audio_base64: base64,
             audio_mime_type: finalMime,
