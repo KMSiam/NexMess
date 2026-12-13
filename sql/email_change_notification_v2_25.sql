@@ -93,3 +93,21 @@ CREATE TRIGGER on_auth_user_email_changed
 AFTER UPDATE OF email ON auth.users
 FOR EACH ROW
 EXECUTE FUNCTION public.notify_managers_on_email_change();
+
+CREATE OR REPLACE FUNCTION public.has_user_password()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path TO 'public', 'auth'
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM auth.users
+    WHERE id = auth.uid()
+      AND COALESCE(encrypted_password, '') <> ''
+  );
+$$;
+
+REVOKE ALL ON FUNCTION public.has_user_password() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.has_user_password() TO authenticated;

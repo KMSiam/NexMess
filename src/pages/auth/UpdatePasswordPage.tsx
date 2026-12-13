@@ -53,20 +53,46 @@ export default function UpdatePasswordPage() {
   const [invalid, setInvalid] = useState(false)
 
   useEffect(() => {
-    // Check if we already have a session (in case auto-exchange happened quickly)
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session) {
-        const recovery = isRecoveryJwt(session.access_token)
-        if (recovery) setIsRecoveryFlow(true)
-        const providers = (session.user?.app_metadata?.providers as string[] | undefined) || []
-        const hasEmailPassword =
-          session.user?.app_metadata?.provider === 'email' || providers.includes('email')
+    let cancelled = false
+
+    const resolveSessionState = async (
+      session: NonNullable<Awaited<ReturnType<typeof supabase.auth.getSession>>['data']['session']>,
+      isPasswordRecoveryEvent = false
+    ) => {
+      const recovery = isPasswordRecoveryEvent || isRecoveryJwt(session.access_token)
+      if (recovery) {
+        if (cancelled) return
+        setIsRecoveryFlow(true)
         setSessionEmail(session.user?.email || null)
-        setRequiresCurrentPassword(!recovery && !isRecoveryFlow && Boolean(hasEmailPassword))
+        setRequiresCurrentPassword(false)
         setReady(true)
         setInvalid(false)
+        return
       }
-    })
+
+      const providers = (session.user?.app_metadata?.providers as string[] | undefined) || []
+      const hasEmailPassword =
+        session.user?.app_metadata?.provider === 'email' || providers.includes('email')
+      let needsCurrentPassword = !isRecoveryFlow && Boolean(hasEmailPassword)
+
+      if (!isRecoveryFlow && !hasEmailPassword && session.user?.id) {
+        try {
+          const { data, error } = await supabase.rpc('has_user_password')
+          if (cancelled) return
+          if (!error) {
+            needsCurrentPassword = Boolean(data)
+          }
+        } catch {
+          // Ignore transient RPC lookup failure; keep metadata-based check
+        }
+      }
+
+      if (cancelled) return
+      setSessionEmail(session.user?.email || null)
+      setRequiresCurrentPassword(needsCurrentPassword)
+      setReady(true)
+      setInvalid(false)
+    }
 
     // Set a timeout — if no session is established within 5s, the link is expired
     const timeout = setTimeout(() => {
@@ -76,29 +102,26 @@ export default function UpdatePasswordPage() {
       })
     }, 5000)
 
+    // Check if we already have a session (in case auto-exchange happened quickly)
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session && !cancelled) {
+        clearTimeout(timeout)
+        void resolveSessionState(session)
+      }
+    })
+
     // Listen for PASSWORD_RECOVERY or SIGNED_IN events signifying the recovery link token was successfully verified.
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, session) => {
       if ((event === 'PASSWORD_RECOVERY' || event === 'SIGNED_IN') && session) {
         clearTimeout(timeout)
-        const recovery = event === 'PASSWORD_RECOVERY' || isRecoveryJwt(session.access_token)
-        if (recovery) {
-          setIsRecoveryFlow(true)
-          setRequiresCurrentPassword(false)
-        } else {
-          const providers = (session.user?.app_metadata?.providers as string[] | undefined) || []
-          const hasEmailPassword =
-            session.user?.app_metadata?.provider === 'email' || providers.includes('email')
-          setSessionEmail(session.user?.email || null)
-          setRequiresCurrentPassword(!isRecoveryFlow && Boolean(hasEmailPassword))
-        }
-        setReady(true)
-        setInvalid(false)
+        void resolveSessionState(session, event === 'PASSWORD_RECOVERY')
       }
     })
 
     return () => {
+      cancelled = true
       clearTimeout(timeout)
       subscription.unsubscribe()
     }

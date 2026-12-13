@@ -83,6 +83,35 @@ export default function SettingsPage() {
   const pendingMembers = members.filter((m) => m.status === 'pending')
   const approvedMembers = members.filter((m) => m.status === 'approved')
 
+  const hasEmailMetadata =
+    user?.app_metadata?.provider === 'email' ||
+    ((user?.app_metadata?.providers as string[] | undefined) || []).includes('email')
+  const [hasPassword, setHasPassword] = useState(hasEmailMetadata)
+
+  useEffect(() => {
+    if (!user?.id || hasEmailMetadata) {
+      setHasPassword(hasEmailMetadata)
+      return
+    }
+
+    setHasPassword(false)
+    let cancelled = false
+    void supabase.rpc('has_user_password').then(
+      ({ data, error }) => {
+        if (!cancelled && !error) {
+          setHasPassword(Boolean(data))
+        }
+      },
+      () => {
+        // Ignore transient RPC lookup failure; fallback remains hasEmailMetadata
+      }
+    )
+
+    return () => {
+      cancelled = true
+    }
+  }, [user?.id, hasEmailMetadata])
+
   useEffect(() => {
     isSubscribed().then(setPushEnabled)
   }, [])
@@ -506,10 +535,7 @@ export default function SettingsPage() {
               profile={profile}
               email={user?.email}
               pendingEmail={user?.new_email}
-              hasEmailProvider={
-                user?.app_metadata?.provider === 'email' ||
-                ((user?.app_metadata?.providers as string[] | undefined) || []).includes('email')
-              }
+              hasEmailProvider={hasEmailMetadata || hasPassword}
               onUpdate={handleProfileUpdate}
             />
           )}
