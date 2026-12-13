@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { supabase } from '../../lib/supabase'
@@ -40,14 +40,13 @@ export default function UpdatePasswordPage() {
   const [loading, setLoading] = useState(false)
   const [requiresCurrentPassword, setRequiresCurrentPassword] = useState(false)
   const [sessionEmail, setSessionEmail] = useState<string | null>(null)
-  const [isRecoveryFlow, setIsRecoveryFlow] = useState<boolean>(() => {
-    const state = location.state as { isRecovery?: boolean } | null
-    return Boolean(
-      state?.isRecovery ||
+  const isRecoveryFlowRef = useRef<boolean>(
+    Boolean(
+      (location.state as { isRecovery?: boolean } | null)?.isRecovery ||
         window.location.search.includes('code=') ||
         window.location.hash.includes('type=recovery')
     )
-  })
+  )
   
   const [ready, setReady] = useState(false)
   const [invalid, setInvalid] = useState(false)
@@ -62,7 +61,7 @@ export default function UpdatePasswordPage() {
       const recovery = isPasswordRecoveryEvent || isRecoveryJwt(session.access_token)
       if (recovery) {
         if (cancelled) return
-        setIsRecoveryFlow(true)
+        isRecoveryFlowRef.current = true
         setSessionEmail(session.user?.email || null)
         setRequiresCurrentPassword(false)
         setReady(true)
@@ -73,9 +72,9 @@ export default function UpdatePasswordPage() {
       const providers = (session.user?.app_metadata?.providers as string[] | undefined) || []
       const hasEmailPassword =
         session.user?.app_metadata?.provider === 'email' || providers.includes('email')
-      let needsCurrentPassword = !isRecoveryFlow && Boolean(hasEmailPassword)
+      let needsCurrentPassword = !isRecoveryFlowRef.current && Boolean(hasEmailPassword)
 
-      if (!isRecoveryFlow && !hasEmailPassword && session.user?.id) {
+      if (!isRecoveryFlowRef.current && !hasEmailPassword && session.user?.id) {
         try {
           const { data, error } = await supabase.rpc('has_user_password')
           if (cancelled) return
@@ -125,7 +124,7 @@ export default function UpdatePasswordPage() {
       clearTimeout(timeout)
       subscription.unsubscribe()
     }
-  }, [isRecoveryFlow])
+  }, [])
 
   const handleUpdate = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -150,7 +149,10 @@ export default function UpdatePasswordPage() {
           password: currentPassword,
         })
         if (reauthError) {
-          toast.error('Current password is incorrect.')
+          const isInvalidCreds = reauthError.message.toLowerCase().includes('invalid')
+          toast.error(
+            isInvalidCreds ? 'Current password is incorrect.' : sanitizeAppError(reauthError)
+          )
           setLoading(false)
           return
         }

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import type { Session } from '@supabase/supabase-js'
 import toast from 'react-hot-toast'
 import { supabase } from '../../lib/supabase'
+import { sanitizeAppError } from '../../lib/errorHandler'
 import { useAuthStore } from '../../stores/authStore'
 
 /**
@@ -21,11 +22,19 @@ export default function AuthCallbackPage() {
   const navigate = useNavigate()
 
   useEffect(() => {
+    if (window.location.hash.includes('error=')) {
+      return
+    }
+
+    let cancelled = false
+
     const params = new URLSearchParams(window.location.search)
     const code = params.get('code')
     const rawNext = params.get('next')
     const next =
       rawNext && /^\/(?!\/)/.test(rawNext.trim()) ? rawNext.trim() : '/dashboard'
+    const loginPath =
+      next !== '/dashboard' ? `/login?redirect=${encodeURIComponent(next)}` : '/login'
     const error = params.get('error')
     const errorDescription = params.get('error_description')
 
@@ -47,6 +56,7 @@ export default function AuthCallbackPage() {
     }
 
     const completeCallback = async (exchangedSession?: Session | null) => {
+      if (cancelled) return
       consumeHashMessage()
 
       if (next === '/update-password') {
@@ -56,13 +66,19 @@ export default function AuthCallbackPage() {
 
       let activeSession = exchangedSession ?? null
       if (!activeSession) {
-        const { data: refreshed } = await supabase.auth.refreshSession()
-        activeSession = refreshed.session ?? (await supabase.auth.getSession()).data.session
-      }
-      if (activeSession) {
-        useAuthStore.getState().setSession(activeSession)
+        const { data: refreshed, error: refreshError } = await supabase.auth.refreshSession()
+        if (cancelled) return
+        if (refreshError || !refreshed.session) {
+          await useAuthStore.getState().signOut()
+          if (cancelled) return
+          toast.error('Session expired or email updated. Please sign in.')
+          navigate(loginPath, { replace: true })
+          return
+        }
+        activeSession = refreshed.session
       }
 
+      useAuthStore.getState().setSession(activeSession)
       navigate(next, { replace: true })
     }
 
@@ -70,10 +86,18 @@ export default function AuthCallbackPage() {
       // Code is still in URL, manually exchange it
       supabase.auth
         .exchangeCodeForSession(code)
-        .then(({ data, error }) => {
-          if (error) {
-            console.error('Code exchange failed:', error.message)
-            navigate('/login', { replace: true })
+        .then(({ data, error: exchangeError }) => {
+          if (cancelled) return
+          if (exchangeError) {
+            console.error('Code exchange failed:', exchangeError.message)
+            consumeHashMessage()
+            toast.error(
+              sanitizeAppError(
+                exchangeError,
+                'Verification link could not be completed in this browser. Please sign in.'
+              )
+            )
+            navigate(loginPath, { replace: true })
           } else {
             void completeCallback(data.session)
           }
@@ -82,13 +106,18 @@ export default function AuthCallbackPage() {
       // No code — it might have been auto-exchanged by Supabase SDK.
       // Verify if we have a session.
       supabase.auth.getSession().then(({ data: { session } }) => {
+        if (cancelled) return
         if (session) {
           void completeCallback()
         } else {
           consumeHashMessage()
-          navigate('/login', { replace: true })
+          navigate(loginPath, { replace: true })
         }
       })
+    }
+
+    return () => {
+      cancelled = true
     }
   }, [navigate])
 

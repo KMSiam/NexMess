@@ -115,8 +115,22 @@ export default function AppLayout() {
       )
       .subscribe()
 
+    const syncUserMesses = () => {
+      void fetchUserMesses(profile.id)
+    }
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        syncUserMesses()
+      }
+    }
+
+    window.addEventListener('online', syncUserMesses)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+
     return () => {
       if (timer) clearTimeout(timer)
+      window.removeEventListener('online', syncUserMesses)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
       supabase.removeChannel(channel)
     }
   }, [profile?.id, fetchUserMesses])
@@ -140,8 +154,22 @@ export default function AppLayout() {
       )
       .subscribe()
 
+    const syncMembers = () => {
+      void fetchMembers(currentMess.id)
+    }
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        syncMembers()
+      }
+    }
+
+    window.addEventListener('online', syncMembers)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+
     return () => {
       if (timer) clearTimeout(timer)
+      window.removeEventListener('online', syncMembers)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
       supabase.removeChannel(channel)
     }
   }, [currentMess?.id, fetchMembers])

@@ -41,29 +41,36 @@ SECURITY DEFINER
 SET search_path TO 'public', 'auth'
 AS $$
 DECLARE
-  v_username TEXT;
-  v_mess     RECORD;
-  v_mgr      RECORD;
+  v_username  TEXT;
+  v_mess      RECORD;
+  v_mgr       RECORD;
+  v_providers TEXT[];
 BEGIN
   IF OLD.email IS NOT NULL AND NEW.email IS DISTINCT FROM OLD.email THEN
     -- Unlink stale external OAuth identities tied to the old email and sync providers
     DELETE FROM auth.identities
     WHERE user_id = NEW.id
       AND provider <> 'email'
-      AND LOWER(identity_data->>'email') <> LOWER(NEW.email);
+      AND LOWER(COALESCE(identity_data->>'email', '')) <> LOWER(NEW.email);
+
+    SELECT COALESCE(
+      NULLIF(array_agg(DISTINCT i.provider ORDER BY i.provider), '{}'::text[]),
+      ARRAY['email']::text[]
+    )
+    INTO v_providers
+    FROM auth.identities i
+    WHERE i.user_id = NEW.id;
 
     UPDATE auth.users
     SET raw_app_meta_data = jsonb_set(
-      COALESCE(raw_app_meta_data, '{}'::jsonb),
-      '{providers}',
-      COALESCE(
-        (
-          SELECT jsonb_agg(DISTINCT i.provider ORDER BY i.provider)
-          FROM auth.identities i
-          WHERE i.user_id = NEW.id
-        ),
-        '["email"]'::jsonb
+      jsonb_set(
+        COALESCE(raw_app_meta_data, '{}'::jsonb),
+        '{providers}',
+        to_jsonb(v_providers),
+        true
       ),
+      '{provider}',
+      to_jsonb(CASE WHEN 'email' = ANY(v_providers) THEN 'email'::text ELSE v_providers[1] END),
       true
     )
     WHERE id = NEW.id;

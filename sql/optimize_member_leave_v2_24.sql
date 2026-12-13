@@ -114,7 +114,7 @@ BEGIN
       RAISE EXCEPTION '%',
         CASE WHEN v_is_self THEN 'You are the only manager. Make someone else manager or delete the mess to leave.'
              ELSE 'This member is the only manager. Make someone else manager or delete the mess to remove them.' END
-        USING ERRCODE = 'check_violation';
+        USING ERRCODE = 'invalid_parameter_value';
     END IF;
   END IF;
 

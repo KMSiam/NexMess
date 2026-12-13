@@ -111,6 +111,7 @@ describe('useMessStore leave, removal & rejoin lifecycle', () => {
     mockRpc.mockResolvedValueOnce({
       data: null,
       error: {
+        code: '22023',
         message: 'You are the only manager. Make someone else manager or delete the mess to leave.',
       },
     })
@@ -119,6 +120,85 @@ describe('useMessStore leave, removal & rejoin lifecycle', () => {
       'You are the only manager'
     )
     expect(useMessStore.getState().currentMess?.id).toBe('m-a')
+    expect(mockFrom).not.toHaveBeenCalled()
+  })
+
+  it('leaveMess self-heals via fetchUserMesses when RPC reports already left', async () => {
+    const messA = makeMess('m-a', 'Mess A')
+    useMessStore.setState({
+      currentMess: messA,
+      messes: [messA],
+      members: [{ mess_id: 'm-a', user_id: 'u-1', role: 'member', status: 'approved', joined_at: '2026-01-01' } as MessMember],
+    })
+
+    mockRpc.mockResolvedValueOnce({
+      data: null,
+      error: {
+        code: '22023',
+        message: 'You have already left this mess.',
+      },
+    })
+    mockFrom.mockImplementation(() => createChain({ data: [], error: null }))
+
+    await expect(useMessStore.getState().leaveMess('m-a', 'u-1')).rejects.toThrow(
+      'You have already left this mess.'
+    )
+    expect(mockFrom).toHaveBeenCalledWith('mess_members')
+    expect(useMessStore.getState().currentMess).toBeNull()
+    expect(useMessStore.getState().messes).toEqual([])
+    expect(useMessStore.getState().members).toEqual([])
+  })
+
+  it('removeMember self-heals via fetchMembers when target already left', async () => {
+    const messA = makeMess('m-a', 'Mess A')
+    useMessStore.setState({
+      currentMess: messA,
+      messes: [messA],
+      members: [
+        { mess_id: 'm-a', user_id: 'u-mgr', role: 'manager', status: 'approved', joined_at: '2026-01-01' } as MessMember,
+        { mess_id: 'm-a', user_id: 'u-2', role: 'member', status: 'approved', joined_at: '2026-01-02' } as MessMember,
+      ],
+    })
+
+    mockRpc.mockResolvedValueOnce({
+      data: null,
+      error: {
+        code: '22023',
+        message: 'This member has already left the mess.',
+      },
+    })
+
+    const updatedMembers = [
+      { mess_id: 'm-a', user_id: 'u-mgr', role: 'manager', status: 'approved', joined_at: '2026-01-01' },
+      { mess_id: 'm-a', user_id: 'u-2', role: 'member', status: 'left', joined_at: '2026-01-02', left_at: '2026-12-13' },
+    ]
+    mockFrom.mockImplementation(() => createChain({ data: updatedMembers, error: null }))
+
+    await expect(useMessStore.getState().removeMember('m-a', 'u-2', 'u-mgr')).rejects.toThrow(
+      'This member has already left the mess.'
+    )
+    expect(mockFrom).toHaveBeenCalledWith('mess_members')
+    expect(useMessStore.getState().members[1].status).toBe('left')
+  })
+
+  it('removeMember self-heals via fetchMembers and fetchUserMesses on insufficient_privilege (42501)', async () => {
+    const messA = makeMess('m-a', 'Mess A')
+    useMessStore.setState({ currentMess: messA, messes: [messA] })
+
+    mockRpc.mockResolvedValueOnce({
+      data: null,
+      error: {
+        code: '42501',
+        message: 'Only approved managers can remove members',
+      },
+    })
+    mockFrom.mockImplementation(() => createChain({ data: [], error: null }))
+
+    await expect(useMessStore.getState().removeMember('m-a', 'u-2', 'u-actor')).rejects.toThrow(
+      'You do not have permission to perform this action.'
+    )
+    expect(mockFrom).toHaveBeenCalledTimes(2)
+    expect(useMessStore.getState().currentMess).toBeNull()
   })
 
   it('removeMember refreshes mess members when removing another member', async () => {

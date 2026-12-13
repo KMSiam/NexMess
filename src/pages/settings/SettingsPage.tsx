@@ -319,6 +319,7 @@ export default function SettingsPage() {
       }
     } catch (err: unknown) {
       toast.error(sanitizeAppError(err, 'Failed to remove member'))
+      setRemoveMemberId(null)
     } finally {
       confirmActionLockRef.current = false
     }
@@ -440,6 +441,7 @@ export default function SettingsPage() {
       navigate('/dashboard', { replace: true })
     } catch (err: unknown) {
       toast.error(sanitizeAppError(err, 'Failed to leave mess'))
+      setConfirmLeaveOpen(false)
     } finally {
       confirmActionLockRef.current = false
     }

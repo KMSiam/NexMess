@@ -212,7 +212,12 @@ export default function ProfileSection({
       })
 
       if (reauthError) {
-        toast.error(t('settings.profileSection.changeEmailWrongPassword'))
+        const isInvalidCreds = reauthError.message.toLowerCase().includes('invalid')
+        toast.error(
+          isInvalidCreds
+            ? t('settings.profileSection.changeEmailWrongPassword')
+            : sanitizeAppError(reauthError, t('settings.profileSection.changeEmailError'))
+        )
         return
       }
 

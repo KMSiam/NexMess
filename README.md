@@ -7,14 +7,14 @@
 ### 📖 [Read the NexMess Project Showcase Report (PDF)](./docs/NexMess_Report/NexMess_Report.pdf) | [Interactive HTML Guide](./docs/NexMess_Report/NexMess_Report.html)
 
 [![Live Web Application](https://img.shields.io/badge/Live_App-nexmess.shop-10B981?style=for-the-badge&logo=googlechrome&logoColor=white)](https://www.nexmess.shop/)
-[![App Version](https://img.shields.io/badge/Version-2.24.5-3A5643?style=for-the-badge)](./package.json)
+[![App Version](https://img.shields.io/badge/Version-2.25.6-3A5643?style=for-the-badge)](./package.json)
 [![Project Showcase Report PDF](https://img.shields.io/badge/Project_Report-PDF-red?style=for-the-badge&logo=adobeacrobatreader&logoColor=white)](./docs/NexMess_Report/NexMess_Report.pdf)
 [![React 19](https://img.shields.io/badge/React-19.2-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Supabase Cloud](https://img.shields.io/badge/Supabase-PostgreSQL-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white)](https://supabase.com/)
 [![Gemini AI](https://img.shields.io/badge/Gemini_AI-NexMessAI_Suite-4285F4?style=for-the-badge&logo=googlegemini&logoColor=white)](https://ai.google.dev/)
 [![Tailwind CSS v4](https://img.shields.io/badge/Tailwind-CSS_v4-38B2AC?style=for-the-badge&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
-[![Vitest](https://img.shields.io/badge/Vitest-154_Unit_Tests-6E9F18?style=for-the-badge&logo=vitest&logoColor=white)](https://vitest.dev/)
+[![Vitest](https://img.shields.io/badge/Vitest-171_Unit_Tests-6E9F18?style=for-the-badge&logo=vitest&logoColor=white)](https://vitest.dev/)
 [![CI Pipeline](https://github.com/KMSiam/NexMess/actions/workflows/ci.yml/badge.svg)](https://github.com/KMSiam/NexMess/actions/workflows/ci.yml)
 
 ---
@@ -53,11 +53,11 @@ NexMess is designed as a cloud-native 3-tier application:
 - 🛒 **Marketplace & Rotating Bazaar Roster** — Shared household shopping workflow combined with an automated 7-day round-robin bazaar duty calendar and timezone-accurate Today/Tomorrow dashboard badges.
 - 🍲 **Meal Routines & Weekly Preferences** — Day-by-day weekly menu planner mapped to localized food names and category icons.
 - 💬 **Real-Time Roommate Chat with `@ai` / `@nexmess` Mentions** — Instant group messaging room with compressed photo attachments, emoji reactions, 15-message continuous scroll-up pagination, and inline **`@ai` / `@nexmess` assistant replies** rendered in Markdown (`ChatBubble` + `MarkdownRenderer`).
-- 🔗 **One-Tap Invite Links (`/join/:code`) & Multi-Tenant RBAC** — Create a mess with optional location (`CreateMessPage`) or invite roommates via code (`NEX-XXXX`), clickable `/join/:code` invite links preserved across sign-up/OAuth/onboarding, and a native OS **Share** sheet (`navigator.share` with clipboard fallback).
+- 🔗 **One-Tap Invite Links (`/join/:code`) & Multi-Tenant Lifecycle** — Create a mess with optional location (`CreateMessPage`) or invite roommates via code (`NEX-XXXX`), clickable `/join/:code` invite links preserved across sign-up/OAuth/onboarding, a native OS **Share** sheet (`navigator.share` with clipboard fallback), and atomic `leave_or_remove_member()` departure handling with automatic manager ownership transfer and future meal/bazaar duty cleanup.
 - 🌐 **Full Bilingual EN/BN Localization & Localized Notifications** — Seamless English and Bengali UI switching (`en.json` / `bn.json`), localized digits (`toBengaliDigits`), self-hosted **Inter**, **Hind Siliguri**, and **Noto Sans Bengali** fonts, dynamically localized notification alerts (`notifications.ts`), and synchronized light/dark themes.
 - 🗜️ **Automatic Client-Side Image Compression** — Lightweight HTML5 Canvas resizing/WebP compression (`fileValidator.ts`) before uploads across profile avatars, mess avatars, expense receipts, and chat images to save mobile bandwidth and storage.
 - 📲 **Installable PWA & Web Push Notifications** — Progressive Web App with Workbox service worker caching and automated background Web Push alerts.
-- 🛡️ **Hardened RLS, Security Headers & Observability** — Multi-tenant PostgreSQL Row Level Security (`security_hardening_v2_9_0.sql`, `dual_market_ai_chats_v2_24.sql`, and `fix_verification_rls_v2_24.sql` blocking stale left-member managers from reading `verifications` docs), insert-before-deactivate notices & receipt storage rollback, `sanitizeAppError` error masking, strict CSP & security headers in `vercel.json`, SEO/LLM metadata (`public/llms.txt`), **Sentry** error tracking, and **PostHog** analytics.
+- 🛡️ **Hardened RLS, Auth Lifecycle & Observability** — Multi-tenant PostgreSQL Row Level Security (`security_hardening_v2_9_0.sql`, `dual_market_ai_chats_v2_24.sql`, `fix_verification_rls_v2_24.sql`, and `optimize_member_leave_v2_24.sql` locking `meals UPDATE` to active members), self-service **Change Email** (`Settings → Profile`) with password/recovery detection (`has_user_password()`), stale OAuth identity unlinking (`provider`/`providers` sync), older session revocation & `AuthCallbackPage` revoked-session guard, manager `email_changed` alerts, Google `prompt=select_account` picker, 30-day account purge anonymization (`soft_delete_account.sql`), `online`/`visibilitychange` membership sync, insert-before-deactivate notices & receipt storage rollback, `sanitizeAppError` error masking, strict CSP & security headers in `vercel.json`, SEO/LLM metadata (`public/llms.txt`), **Sentry** error tracking, and **PostHog** analytics.
 
 ---
 
@@ -122,22 +122,25 @@ NexMess/
 ├── sql/                     # PostgreSQL database schemas, triggers & RLS migrations
 │   ├── market_ai_assistant.sql      # AI chat table & triggers
 │   ├── dual_market_ai_chats_v2_24.sql # Dual Shared/Personal AI thread scope, RLS & 20-msg retention
+│   ├── email_change_notification_v2_25.sql # Email-change manager alerts, OAuth unlink, session cleanup & has_user_password()
 │   ├── fix_verification_rls_v2_24.sql # Blocks stale left-member managers from viewing verification docs
 │   ├── market_price_cache_v2_20.sql # Persistent L2 cache for Exa/Tavily live market prices
 │   ├── meal_cutoff_trigger.sql      # Automated cut-off enforcement
 │   ├── monthly_reports.sql          # Monthly report calculation functions
 │   ├── notification_system_v2_17.sql # Localized notification templates & delivery pipeline
 │   ├── notification_high_signal_events_v2_18.sql # Selective high-signal push notification triggers
+│   ├── optimize_member_leave_v2_24.sql # Atomic leave_or_remove_member() RPC, manager transfer & Dhaka boundary alignment
 │   ├── push_subscriptions.sql       # Web Push subscriptions table
 │   ├── rls_audit.sql                # RLS security verification audit
 │   ├── secure_polish_migrations.sql # Storage buckets & verification policies
-│   └── security_hardening_v2_9_0.sql # Hardened RLS policies, invite RPC, search_path & guards
+│   ├── security_hardening_v2_9_0.sql # Hardened RLS policies, invite RPC, search_path & guards
+│   └── soft_delete_account.sql      # 30-day grace-period account deactivation & anonymized pg_cron purge
 ├── src/
 │   ├── assets/              # Brand logo & icon SVGs
 │   ├── components/          # Reusable UI components (AppLayout, PublicHeader, MarkdownRenderer, Modals, etc.)
 │   ├── guards/              # Route protection guards (AuthGuard, GuestGuard, OnboardingGuard)
 │   ├── hooks/               # Custom React hooks (useDashboardData, useFinanceData, useSEO, etc.)
-│   ├── lib/                 # Supabase client, AI client/action/PDF helpers, canvas compression, i18n & core unit tests (25 total suites)
+│   ├── lib/                 # Supabase client, AI client/action/PDF helpers, canvas compression, i18n & core unit tests (27 total suites)
 │   ├── locales/             # i18n translation dictionaries (en.json, bn.json)
 │   ├── pages/               # App pages (landing + AI demo, auth, dashboard, meals, finance + voice logger, market, NexMessAI, chat + @ai, mess, settings, etc.)
 │   ├── stores/              # Zustand stores (authStore, messStore, themeStore)
@@ -237,6 +240,9 @@ NexMess uses PostgreSQL with Row Level Security (RLS). Run the provided SQL scri
    - `sql/market_ai_assistant.sql`: Sets up the table for the AI Market Assistant messages.
    - `sql/dual_market_ai_chats_v2_24.sql`: Adds `visibility` (`'shared' | 'personal'`), `owner_id`, scope-consistency RLS policies, and partitioned 20-message pruning for dual NexMessAI chats.
    - `sql/fix_verification_rls_v2_24.sql`: Updates the `storage.objects` `verifications` `SELECT` policy so managers of a former mess (`status = 'left'`) cannot view or sign a departed member's private identity documents.
+   - `sql/optimize_member_leave_v2_24.sql`: Adds atomic `leave_or_remove_member()` RPC with row locking, manager ownership transfer, future meal/duty cleanup, `meals UPDATE` RLS hardening, and `Asia/Dhaka` month-boundary alignment.
+   - `sql/soft_delete_account.sql`: Configures 30-day account deactivation and nightly `purge-deleted-users` `pg_cron` anonymization (`Deleted User (<id prefix>)`) with pending join request cleanup.
+   - `sql/email_change_notification_v2_25.sql`: Adds `has_user_password()` RPC and `notify_managers_on_email_change()` trigger (`email_changed` manager alerts, stale external OAuth identity unlinking, `raw_app_meta_data` sync, and older session revocation).
    - `sql/market_price_cache_v2_20.sql`: Creates the `market_price_cache` table for 6-hour area-level Exa/Tavily price caching.
    - `sql/push_subscriptions.sql`: Creates the push notification subscription table.
    - `sql/monthly_reports.sql`: Adds calculation routines for monthly ledger statements.
@@ -367,7 +373,7 @@ npm run preview
 | :--- | :--- | :--- |
 | `npm run dev` | `vite` | Starts local hot-reloading dev server at `http://localhost:5173` |
 | `npm run build` | `tsc -b && vite build` | Type-checks codebase and builds minified production bundle in `dist/` |
-| `npm test` | `vitest run` | Runs all 154 unit tests across 25 suites (AI chat/actions/features/router/search/context, landing AI widget, PDF reports, finance, calculator, chat, cutoff, invite, i18n, compression, notifications, version, security & analytics) |
+| `npm test` | `vitest run` | Runs all 171 unit tests across 27 suites (AI chat/actions/features/router/search/context, landing AI widget, PDF reports, finance, calculator, chat, cutoff, invite, changeEmail, messStore, i18n, compression, notifications, version, security & analytics) |
 | `npm run test:watch` | `vitest` | Runs Vitest in interactive watch mode for live test-driven development |
 | `npm run test:coverage`| `vitest run --coverage` | Generates detailed code test coverage reports |
 | `npm run test:e2e` | `playwright test` | Runs Playwright browser end-to-end smoke & navigation test suite |

@@ -7,6 +7,20 @@ import { Mess, MessMember } from '../types/database'
 let membersRequestSeq = 0
 let messesRequestSeq = 0
 
+function isStaleMembershipError(error: { message?: string; code?: string }): boolean {
+  if (error.code === '42501') return true
+  const msg = (error.message || '').toLowerCase()
+  return (
+    msg.includes('already left') ||
+    msg.includes('not an active member') ||
+    msg.includes('not a member') ||
+    msg.includes('mess not found') ||
+    msg.includes('only approved managers') ||
+    msg.includes('insufficient_privilege') ||
+    msg.includes('permission')
+  )
+}
+
 export interface LeaveOrRemoveResult {
   ok: boolean
   cleared_future_meals: number
@@ -270,6 +284,9 @@ export const useMessStore = create<MessState>()(
           p_target_user_id: userId,
         })
         if (error) {
+          if (isStaleMembershipError(error)) {
+            await get().fetchUserMesses(userId)
+          }
           throw new Error(sanitizeAppError(error, 'Failed to leave mess'))
         }
         await get().fetchUserMesses(userId)
@@ -287,6 +304,19 @@ export const useMessStore = create<MessState>()(
           p_target_user_id: targetUserId,
         })
         if (error) {
+          if (isStaleMembershipError(error)) {
+            if (targetUserId === actorUserId) {
+              await get().fetchUserMesses(actorUserId)
+            } else {
+              await get().fetchMembers(messId)
+              if (
+                error.code === '42501' ||
+                (error.message || '').toLowerCase().includes('only approved managers')
+              ) {
+                await get().fetchUserMesses(actorUserId)
+              }
+            }
+          }
           throw new Error(sanitizeAppError(error, 'Failed to remove member'))
         }
         if (targetUserId === actorUserId) {

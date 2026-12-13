@@ -73,15 +73,19 @@ export default function FAQPage() {
         {
           question: 'কোনো সদস্য মেস থেকে চলে গেলে বা বহিষ্কৃত হলে পুরোনো মাসের হিসাব কি নষ্ট হয়?',
           answerText:
-            'না। মাসের মাঝামাঝি কেউ চলে গেলে চলতি মাসের শেষ পর্যন্ত ফাইনান্স সামারিতে মেস ত্যাগ করেছেন ব্যাজসহ থাকবেন এবং পূর্ববর্তী সকল মাসের রিপোর্ট ও PDF ইতিহাসে তাঁর তথ্য চিরকাল সুরক্ষিত থাকবে।',
+            'না। কেউ চলে গেলে তাঁর ভবিষ্যতের মিল ও আসন্ন বাজারের দায়িত্ব স্বয়ংক্রিয়ভাবে বাতিল হয়, কিন্তু চলতি মাসের শেষ পর্যন্ত ফাইনান্স সামারি ও মিলের দিনভিত্তিক তালিকায় [মেস ত্যাগ করেছেন] ব্যাজসহ থাকবেন এবং পূর্ববর্তী সকল মাসের রিপোর্ট ও PDF ইতিহাসে তাঁর তথ্য চিরকাল সুরক্ষিত থাকবে। অন্য ম্যানেজার থাকলে ম্যানেজার দায়িত্বও স্বয়ংক্রিয়ভাবে স্থানান্তরিত হয়।',
           answer: (
             <p>
               <strong>একদমই না!</strong> কেউ যদি মাসের মাঝামাঝি (যেমন ১৭ তারিখে) মেস ছেড়ে চলে যান,
-              তাহলে সেই চলতি মাসের শেষ পর্যন্ত তিনি ফাইনান্স সামারিতে <code>[মেস ত্যাগ করেছেন]</code>{' '}
-              ব্যাজসহ দৃশ্যমান থাকবেন যাতে তাঁর পাওনা-দেনা পরিষ্কারভাবে নিষ্পত্তি করা যায়। নতুন মাস শুরু
-              হলে তিনি আর সক্রিয় তালিকায় থাকবেন না, কিন্তু <strong>লেনদেন ইতিহাস (History)</strong>-এ
-              পূর্ববর্তী সকল মাসের রিপোর্ট এবং ডাউনলোড করা <strong>PDF</strong>-এ তাঁর সম্পূর্ণ তথ্য ও
-              মিল হিসাব চিরকাল সুরক্ষিত থাকবে।
+              তাহলে তাঁর ভবিষ্যতের মিল ও আসন্ন বাজারের দায়িত্ব স্বয়ংক্রিয়ভাবে বাতিল হয়ে যায়, তবে
+              চলতি মাসের শেষ পর্যন্ত তিনি ফাইনান্স সামারি ও মিলের দিনভিত্তিক তালিকায়{' '}
+              <code>[মেস ত্যাগ করেছেন]</code> ব্যাজসহ দৃশ্যমান থাকবেন যাতে তাঁর পাওনা-দেনা
+              পরিষ্কারভাবে নিষ্পত্তি করা যায়। নতুন মাস শুরু হলে তিনি আর সক্রিয় তালিকায় থাকবেন না,
+              কিন্তু <strong>লেনদেন ইতিহাস (History)</strong>-এ পূর্ববর্তী সকল মাসের রিপোর্ট এবং
+              ডাউনলোড করা <strong>PDF</strong>-এ তাঁর সম্পূর্ণ তথ্য ও মিল হিসাব চিরকাল সুরক্ষিত
+              থাকবে। মেস নির্মাতা চলে গেলে এবং অন্য ম্যানেজার থাকলে ম্যানেজারের মালিকানাও
+              স্বয়ংক্রিয়ভাবে স্থানান্তরিত হয় (একমাত্র ম্যানেজার হলে আগে অন্য একজনকে ম্যানেজার করতে
+              হবে বা মেস ডিলিট করতে হবে)।
             </p>
           ),
         },
@@ -142,6 +146,24 @@ export default function FAQPage() {
             </p>
           ),
         },
+        {
+          question: 'আমি কীভাবে আমার লগইন ইমেইল পরিবর্তন বা অ্যাকাউন্ট ডিলিট করতে পারি?',
+          answerText:
+            'সেটিংস → প্রোফাইল থেকে বর্তমান পাসওয়ার্ড যাচাই করে ইমেইল পরিবর্তন করা যায় (Google OAuth অ্যাকাউন্ট হলে আগে Forgot Password দিয়ে পাসওয়ার্ড সেট করতে হবে) এবং পুরোনো ও নতুন উভয় ইমেইলের কনফার্মেশন লিংকে ক্লিক করার পর Email & Password দিয়ে লগইন করতে হয়। অ্যাকাউন্ট ডিলিট করলে তাৎক্ষণিকভাবে নিষ্ক্রিয় হয় এবং ৩০ দিন পর ব্যক্তিগত তথ্য অজ্ঞাতনামা করা হয়।',
+          answer: (
+            <p>
+              <strong>সেটিংস → প্রোফাইল</strong>-এ গিয়ে বর্তমান পাসওয়ার্ড যাচাই করে নতুন ইমেইল
+              আপডেট করা যায় (Google অ্যাকাউন্ট দিয়ে লগইন করা থাকলে আগে লগইন পেজের{' '}
+              <em>Forgot Password</em> থেকে একটি পাসওয়ার্ড সেট করে নিন)। এরপর আপনার{' '}
+              <strong>পুরোনো ও নতুন উভয় ইমেইলে</strong> পাঠানো কনফার্মেশন লিংকে ক্লিক করলে ইমেইল
+              পরিবর্তন সম্পন্ন হয়, পুরোনো সেশন/অসংগত Google লিংক সরিয়ে নেওয়া হয়, মেস ম্যানেজারকে
+              সতর্কতা পাঠানো হয় এবং পরবর্তীতে <strong>Email &amp; Password</strong> দিয়ে লগইন করতে
+              হয়। অ্যাকাউন্ট ডিলিট করলে আপনার অ্যাকাউন্ট তাৎক্ষণিক নিষ্ক্রিয় হয়ে পেন্ডিং রিকোয়েস্ট ও
+              পুশ সাবস্ক্রিপশন মুছে যায় এবং ৩০ দিন পর ব্যক্তিগত পরিচয় অজ্ঞাতনামা করে স্থায়ীভাবে মুছে
+              ফেলা হয়।
+            </p>
+          ),
+        },
       ]
     : [
         {
@@ -190,15 +212,17 @@ export default function FAQPage() {
         {
           question: 'What happens to past reports if a member leaves or is removed from the mess?',
           answerText:
-            'Historical data is always preserved. Mid-month leavers stay in the current month Finance Summary with a [LEFT] badge until month-end, and all past monthly archives and PDF reports keep their records permanently.',
+            'Historical data is always preserved. Leaving or removal automatically clears future meals and upcoming bazaar duties, keeps mid-month leavers visible with a [LEFT] badge in Finance Summary and Meals day details until month-end, preserves past monthly PDF archives permanently, and transfers manager ownership automatically if another manager exists.',
           answer: (
             <p>
-              <strong>Your historical data is always preserved.</strong> If a member leaves mid-month
-              (for example, on the 17th), they remain visible in that month&apos;s Finance Summary with
-              a <code>[LEFT]</code> badge until month-end so final dues can be settled. Starting next
-              month, they disappear from active views, while all past monthly archives and{' '}
-              <strong>PDF reports</strong> in the History tab keep their exact meal and deposit records
-              intact.
+              <strong>Your historical data is always preserved.</strong> When a member leaves or is
+              removed, future meals and upcoming bazaar duties are cleared automatically. Mid-month
+              leavers remain visible in that month&apos;s Finance Summary and Meals day breakdown
+              with a <code>[LEFT]</code> badge until month-end so final dues can be settled, while
+              past monthly archives and <strong>PDF reports</strong> in History keep their exact
+              records intact. If the mess creator leaves while another manager exists, manager
+              ownership transfers automatically (sole managers must promote another manager or delete
+              the mess first).
             </p>
           ),
         },
@@ -253,6 +277,24 @@ export default function FAQPage() {
               Yes! NexMess is free to use and protected by <strong>Supabase Row-Level Security (RLS)</strong>{' '}
               and Google OAuth. It supports full English and authentic Bengali (বাংলা) localization,
               smooth Light &amp; Dark themes, and PWA offline asset caching.
+            </p>
+          ),
+        },
+        {
+          question: 'How do I change my login email address or delete my account?',
+          answerText:
+            'Go to Settings -> Profile and verify your current password to request an email change (Google OAuth users can set a password via Forgot Password first). Confirm the links sent to both your current and new email inboxes, then sign in with Email & Password. Deleting an account deactivates it immediately and anonymizes personal data after a 30-day grace period.',
+          answer: (
+            <p>
+              In <strong>Settings → Profile</strong>, you can update your login email after
+              confirming your current password (if your account uses Google sign-in without a
+              password yet, use <em>Forgot Password</em> on the login page to set one first).
+              Confirmation links are sent to <strong>both your current and new email inboxes</strong>
+              ; once confirmed, older sessions and stale Google links are cleared, active mess
+              managers are notified, and you should sign in with{' '}
+              <strong>Email &amp; Password</strong>. Account deletion deactivates your account
+              immediately, clears pending join requests and local push notifications, and permanently
+              anonymizes personal details after a 30-day grace period.
             </p>
           ),
         },

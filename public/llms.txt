@@ -21,4 +21,5 @@ NexMess helps roommates and mess managers track daily lunch and dinner meals wit
 - Dual NexMessAI Threads & Natural-Language Action Co-Pilot: a Shared Mess thread for daily local market briefings and shared group Q&A, plus a private Personal thread with live cached prices and English/Bengali/Banglish confirm-before-save action cards respecting Asia/Dhaka cut-offs and RBAC.
 - Weekly bazaar duty rotation and meal menu schedule.
 - Real-time group chat with `@ai` / `@nexmess` assistant mentions, pinned notice board, and compressed image sharing.
+- Multi-tenant role-based mess lifecycle (atomic member leave/removal, manager ownership transfer, and historical archive preservation) with Google OAuth, self-service email updates, and PostgreSQL Row-Level Security.
 - Full English and Bengali (বাংলা) localization with offline-ready PWA support.
