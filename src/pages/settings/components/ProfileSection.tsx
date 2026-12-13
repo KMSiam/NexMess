@@ -2,7 +2,7 @@ import { useState, useEffect, useTransition } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getInitials, isSafeHttpUrl } from '../../../lib/utils'
 import { supabase } from '../../../lib/supabase'
-import { Camera, Mail, Lock, Info } from 'lucide-react'
+import { Camera, Mail, Lock, Eye, EyeOff, Info } from 'lucide-react'
 import toast from 'react-hot-toast'
 import type { Profile } from '../../../types/database'
 import {
@@ -56,6 +56,7 @@ export default function ProfileSection({
   const [isChangeEmailOpen, setIsChangeEmailOpen] = useState(false)
   const [newEmail, setNewEmail] = useState('')
   const [currentPassword, setCurrentPassword] = useState('')
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false)
   const [changingEmail, setChangingEmail] = useState(false)
 
   useEffect(() => {
@@ -234,6 +235,7 @@ export default function ProfileSection({
 
       setNewEmail('')
       setCurrentPassword('')
+      setShowCurrentPassword(false)
       setIsChangeEmailOpen(false)
       toast.success(t('settings.profileSection.changeEmailSuccess'), { duration: 5000 })
     } catch (err: unknown) {
@@ -282,6 +284,7 @@ export default function ProfileSection({
                       setIsChangeEmailOpen((prev) => !prev)
                       setNewEmail('')
                       setCurrentPassword('')
+                      setShowCurrentPassword(false)
                     }}
                     className="text-nex-primary-ink shrink-0 text-xs font-semibold hover:underline"
                   >
@@ -497,10 +500,10 @@ export default function ProfileSection({
                   <input
                     id="change-email-password"
                     name="nexmess-change-verify-password"
-                    type="password"
+                    type={showCurrentPassword ? 'text' : 'password'}
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
-                    className="nex-input pl-10 text-base sm:text-sm"
+                    className="nex-input pr-10 pl-10 text-base sm:text-sm"
                     placeholder={t('settings.profileSection.changeEmailPasswordPlaceholder')}
                     autoComplete="new-password"
                     data-lpignore="true"
@@ -508,6 +511,18 @@ export default function ProfileSection({
                     maxLength={72}
                     required
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowCurrentPassword((prev) => !prev)}
+                    className="text-nex-muted hover:text-nex-text absolute top-1/2 right-3 -translate-y-1/2"
+                    aria-label={showCurrentPassword ? 'Hide password' : 'Show password'}
+                  >
+                    {showCurrentPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
                 </div>
               </div>
             </div>
@@ -518,6 +533,7 @@ export default function ProfileSection({
                   setIsChangeEmailOpen(false)
                   setNewEmail('')
                   setCurrentPassword('')
+                  setShowCurrentPassword(false)
                 }}
                 disabled={changingEmail}
                 className="nex-btn-secondary disabled:opacity-50"
