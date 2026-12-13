@@ -1,6 +1,6 @@
 import { useEffect, lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom'
-import { Toaster } from 'react-hot-toast'
+import toast, { Toaster } from 'react-hot-toast'
 import { useAuthStore } from './stores/authStore'
 import { useMessStore } from './stores/messStore'
 import { supabase } from './lib/supabase'
@@ -185,25 +185,43 @@ function AppInitializer({ children }: { children: React.ReactNode }) {
     }
   }, [user])
 
-  // Handle Supabase error redirects (e.g. expired OTP link)
-  // Supabase sends errors back to the Site URL as #error=...&error_code=...&error_description=...
+  // Handle Supabase error & info message redirects (e.g. expired OTP link, email change confirmation)
+  // Supabase sends redirects back to the Site URL as #error=... or #message=...
   useEffect(() => {
     const hash = window.location.hash
-    if (!hash.includes('error=')) return
+    if (!hash) return
 
-    const params = new URLSearchParams(hash.replace('#', ''))
-    const errorCode = params.get('error_code')
-    const errorDescription = params.get('error_description') ?? 'Something went wrong'
+    if (hash.includes('error=')) {
+      const params = new URLSearchParams(hash.replace('#', ''))
+      const errorCode = params.get('error_code')
+      const errorDescription = params.get('error_description') ?? 'Something went wrong'
 
-    // Clear the hash from the URL so it doesn't linger
-    window.history.replaceState(null, '', window.location.pathname)
+      // Clear the hash from the URL so it doesn't linger
+      window.history.replaceState(null, '', window.location.pathname)
 
-    if (errorCode === 'otp_expired') {
-      navigate('/forgot-password?expired=1', { replace: true })
-    } else {
-      navigate('/login?error=' + encodeURIComponent(errorDescription), { replace: true })
+      if (errorCode === 'otp_expired') {
+        navigate('/forgot-password?expired=1', { replace: true })
+      } else {
+        navigate('/login?error=' + encodeURIComponent(errorDescription), { replace: true })
+      }
+      return
     }
-  }, [navigate])
+
+    if (hash.includes('message=')) {
+      // AuthCallbackPage handles #message= on /auth/callback to avoid duplicate toasts
+      if (window.location.pathname === '/auth/callback') return
+
+      const params = new URLSearchParams(hash.replace('#', ''))
+      const message = params.get('message')
+
+      // Clear the hash from the URL while preserving query params
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+
+      if (message) {
+        toast.success(message, { duration: 5000 })
+      }
+    }
+  }, [navigate, location.pathname, location.search])
 
   // Initialize theme store on root app mount
   useEffect(() => {

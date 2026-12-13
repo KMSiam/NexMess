@@ -1,4 +1,6 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import type { TFunction } from 'i18next'
+import { Mail } from 'lucide-react'
 import i18n, { changeLanguage } from '../i18n'
 import {
   getNotificationVisualMeta,
@@ -215,6 +217,48 @@ describe('Notification Localization', () => {
     })
   })
 
+  it('localizes email_changed notifications using emailChanged keys and variables', () => {
+    const tMock = vi.fn((key: string, opts?: Record<string, unknown>) => {
+      if (key === 'notifications.items.emailChangedTitle') return 'Email Address Updated'
+      if (key === 'notifications.items.emailChangedBody') {
+        return `${opts?.user} updated their login email address in ${opts?.mess}.`
+      }
+      return key
+    })
+
+    const res = localizeNotification(
+      {
+        type: 'email_changed',
+        title: 'Email Address Updated',
+        body: 'Rafi updated their login email address in BachelorPoint.',
+      },
+      tMock as unknown as TFunction
+    )
+
+    expect(tMock).toHaveBeenCalledWith('notifications.items.emailChangedTitle')
+    expect(tMock).toHaveBeenCalledWith('notifications.items.emailChangedBody', {
+      user: 'Rafi',
+      mess: 'BachelorPoint',
+    })
+    expect(res).toEqual({
+      title: 'Email Address Updated',
+      body: 'Rafi updated their login email address in BachelorPoint.',
+    })
+
+    const fallback = localizeNotification(
+      {
+        type: 'email_changed',
+        title: 'Email Address Updated',
+        body: 'Custom email change note',
+      },
+      tMock as unknown as TFunction
+    )
+    expect(fallback).toEqual({
+      title: 'Email Address Updated',
+      body: 'Custom email change note',
+    })
+  })
+
   it('gracefully strips leading emojis on unknown notification types', async () => {
     await changeLanguage('bn')
     expect(
@@ -356,6 +400,14 @@ describe('Notification Routing & Visual Metadata', () => {
         url: null,
       })
     ).toBe('/finance?tab=history')
+
+    expect(
+      resolveNotificationUrl({
+        type: 'email_changed',
+        title: 'Email Address Updated',
+        url: null,
+      })
+    ).toBe('/settings?tab=members')
   })
 
   it('maps visual metadata with semantic theme tokens and destination keys', () => {
@@ -372,5 +424,14 @@ describe('Notification Routing & Visual Metadata', () => {
     })
     expect(depositMeta.destinationKey).toBe('notifications.destinations.deposits')
     expect(depositMeta.bgClass).toBe('bg-nex-success-light')
+
+    const emailChangedMeta = getNotificationVisualMeta({
+      type: 'email_changed',
+      title: 'Email Address Updated',
+    })
+    expect(emailChangedMeta.icon).toBe(Mail)
+    expect(emailChangedMeta.destinationKey).toBe('notifications.destinations.members')
+    expect(emailChangedMeta.bgClass).toBe('bg-nex-primary-light')
+    expect(emailChangedMeta.textClass).toBe('text-nex-primary-ink')
   })
 })

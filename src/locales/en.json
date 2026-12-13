@@ -543,7 +543,9 @@
       "memberLeftTitle": "Member Left Mess",
       "memberLeftBody": "{{user}} left {{mess}}.",
       "monthlyReportTitle": "Monthly Report Ready",
-      "monthlyReportBody": "Monthly financial archive for {{month}} in {{mess}} is ready."
+      "monthlyReportBody": "Monthly financial archive for {{month}} in {{mess}} is ready.",
+      "emailChangedTitle": "Email Address Updated",
+      "emailChangedBody": "{{user}} updated their login email address in {{mess}}."
     }
   },
   "settings": {
@@ -571,7 +573,22 @@
       "uploadDoc": "Upload Document",
       "updateProfile": "Update Profile",
       "viewDoc": "View Uploaded Document",
-      "docNoPlaceholder": "Enter document number"
+      "docNoPlaceholder": "Enter document number",
+      "changeEmailBtn": "Change",
+      "changeEmailTitle": "Change Email Address",
+      "changeEmailDesc": "Confirm your current password and enter your new email address. You'll receive confirmation links to verify the change.",
+      "changeEmailNewLabel": "New Email Address",
+      "changeEmailNewPlaceholder": "name@example.com",
+      "changeEmailPasswordLabel": "Current Password",
+      "changeEmailPasswordPlaceholder": "Enter your current password",
+      "changeEmailSubmit": "Update Email",
+      "changeEmailPendingTitle": "Email change pending confirmation",
+      "changeEmailPendingDesc": "Pending new email: {{email}}. Please check your inbox(es) and click the confirmation link(s) to finish updating your email.",
+      "changeEmailGoogleNote": "Your account currently uses Google sign-in. To change your email, sign out and use \"Forgot Password\" on the login page to set a password first.",
+      "changeEmailSameError": "New email must be different from your current email.",
+      "changeEmailWrongPassword": "Current password is incorrect.",
+      "changeEmailSuccess": "Confirmation email(s) sent! Please check your inbox(es) to confirm the change.",
+      "changeEmailError": "Failed to request email change"
     },
     "memberSection": {
       "pendingTitle": "Pending Requests",

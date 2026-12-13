@@ -502,7 +502,16 @@ export default function SettingsPage() {
           transition={{ duration: 0.2, ease: 'easeOut' }}
         >
           {activeTab === 'profile' && (
-            <ProfileSection profile={profile} email={user?.email} onUpdate={handleProfileUpdate} />
+            <ProfileSection
+              profile={profile}
+              email={user?.email}
+              pendingEmail={user?.new_email}
+              hasEmailProvider={
+                user?.app_metadata?.provider === 'email' ||
+                ((user?.app_metadata?.providers as string[] | undefined) || []).includes('email')
+              }
+              onUpdate={handleProfileUpdate}
+            />
           )}
 
           {activeTab === 'members' && (

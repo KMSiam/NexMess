@@ -543,7 +543,9 @@
       "memberLeftTitle": "সদস্য মেস ছেড়েছেন",
       "memberLeftBody": "{{user}} {{mess}} মেস ছেড়ে চলে গেছেন।",
       "monthlyReportTitle": "মাসিক রিপোর্ট প্রস্তুত",
-      "monthlyReportBody": "{{mess}} মেসের {{month}} মাসের আর্থিক রিপোর্ট সংরক্ষিত হয়েছে।"
+      "monthlyReportBody": "{{mess}} মেসের {{month}} মাসের আর্থিক রিপোর্ট সংরক্ষিত হয়েছে।",
+      "emailChangedTitle": "ইমেইল ঠিকানা পরিবর্তিত হয়েছে",
+      "emailChangedBody": "{{user}} {{mess}}-এ তাদের লগইন ইমেইল ঠিকানা পরিবর্তন করেছেন।"
     }
   },
   "settings": {
@@ -571,7 +573,22 @@
       "uploadDoc": "ডকুমেন্ট আপলোড",
       "updateProfile": "প্রোফাইল আপডেট করুন",
       "viewDoc": "আপলোড করা ডকুমেন্ট দেখুন",
-      "docNoPlaceholder": "ডকুমেন্ট নম্বর লিখুন"
+      "docNoPlaceholder": "ডকুমেন্ট নম্বর লিখুন",
+      "changeEmailBtn": "পরিবর্তন করুন",
+      "changeEmailTitle": "ইমেইল ঠিকানা পরিবর্তন করুন",
+      "changeEmailDesc": "আপনার বর্তমান পাসওয়ার্ড দিয়ে যাচাই করুন এবং নতুন ইমেইল ঠিকানা লিখুন। পরিবর্তন নিশ্চিত করতে আপনি কনফার্মেশন লিংক পাবেন।",
+      "changeEmailNewLabel": "নতুন ইমেইল ঠিকানা",
+      "changeEmailNewPlaceholder": "name@example.com",
+      "changeEmailPasswordLabel": "বর্তমান পাসওয়ার্ড",
+      "changeEmailPasswordPlaceholder": "আপনার বর্তমান পাসওয়ার্ড লিখুন",
+      "changeEmailSubmit": "ইমেইল আপডেট করুন",
+      "changeEmailPendingTitle": "ইমেইল পরিবর্তন নিশ্চিতকরণের অপেক্ষায়",
+      "changeEmailPendingDesc": "অপেক্ষমাণ নতুন ইমেইল: {{email}}। পরিবর্তন সম্পন্ন করতে অনুগ্রহ করে আপনার ইনবক্স চেক করে কনফার্মেশন লিংক(গুলোতে) ক্লিক করুন।",
+      "changeEmailGoogleNote": "আপনার অ্যাকাউন্টে বর্তমানে গুগল সাইন-ইন ব্যবহৃত হচ্ছে। ইমেইল পরিবর্তন করতে, প্রথমে সাইন আউট করে লগইন পেজের \"পাসওয়ার্ড ভুলে গেছেন\" অপশন ব্যবহার করে একটি পাসওয়ার্ড সেট করুন।",
+      "changeEmailSameError": "নতুন ইমেইল অবশ্যই আপনার বর্তমান ইমেইল থেকে ভিন্ন হতে হবে।",
+      "changeEmailWrongPassword": "বর্তমান পাসওয়ার্ডটি সঠিক নয়।",
+      "changeEmailSuccess": "কনফার্মেশন ইমেইল পাঠানো হয়েছে! পরিবর্তন নিশ্চিত করতে আপনার ইনবক্স চেক করুন।",
+      "changeEmailError": "ইমেইল পরিবর্তনের অনুরোধ ব্যর্থ হয়েছে"
     },
     "memberSection": {
       "pendingTitle": "অপেক্ষমান মেম্বার রিকোয়েস্ট",

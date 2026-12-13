@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   DollarSign,
   FileBarChart2,
+  Mail,
   Megaphone,
   PiggyBank,
   Receipt,
@@ -95,6 +96,7 @@ export function resolveNotificationUrl(
       return '/dashboard'
     case 'join_request':
     case 'member_left':
+    case 'email_changed':
       return '/settings?tab=members'
     case 'join_approved':
       return '/dashboard'
@@ -196,6 +198,13 @@ export function getNotificationVisualMeta(
         icon: UserMinus,
         bgClass: 'bg-nex-warning-light',
         textClass: 'text-nex-warning',
+        destinationKey: 'notifications.destinations.members',
+      }
+    case 'email_changed':
+      return {
+        icon: Mail,
+        bgClass: 'bg-nex-primary-light',
+        textClass: 'text-nex-primary-ink',
         destinationKey: 'notifications.destinations.members',
       }
     case 'deposit_recorded':
@@ -619,6 +628,20 @@ export function localizeNotification(
               mess: match[2],
             })
           : body,
+    }
+  }
+
+  // 20. Member login email changed (DB trigger: notify_managers_on_email_change)
+  if (notification.type === 'email_changed') {
+    const match = body?.match(/^(.+?) updated their login email address in (.+)\.$/)
+    return {
+      title: t('notifications.items.emailChangedTitle'),
+      body: match
+        ? t('notifications.items.emailChangedBody', {
+            user: match[1],
+            mess: match[2],
+          })
+        : body,
     }
   }
 

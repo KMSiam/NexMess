@@ -75,6 +75,19 @@ export const updatePasswordSchema = z
     path: ['confirmPassword'],
   })
 
+export const changeEmailSchema = z.object({
+  newEmail: z
+    .string()
+    .trim()
+    .min(1, 'Email is required')
+    .email('Please enter a valid email address')
+    .max(255, 'Email cannot exceed 255 characters'),
+  currentPassword: z
+    .string()
+    .min(1, 'Current password is required')
+    .max(72, 'Password cannot exceed 72 characters'),
+})
+
 // ─── 2. Profile & Onboarding Schemas ───
 
 export const onboardingSchema = z.object({

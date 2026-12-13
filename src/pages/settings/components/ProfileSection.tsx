@@ -2,17 +2,24 @@ import { useState, useEffect, useTransition } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getInitials, isSafeHttpUrl } from '../../../lib/utils'
 import { supabase } from '../../../lib/supabase'
-import { Camera } from 'lucide-react'
+import { Camera, Mail, Lock, Eye, EyeOff, Info } from 'lucide-react'
 import toast from 'react-hot-toast'
 import type { Profile } from '../../../types/database'
-import { profileUpdateSchema, validateForm } from '../../../lib/validation/schemas'
+import {
+  profileUpdateSchema,
+  changeEmailSchema,
+  validateForm,
+} from '../../../lib/validation/schemas'
 import { prepareImageForUpload, generateSafeFileName } from '../../../lib/fileValidator'
 import { sanitizeAppError } from '../../../lib/errorHandler'
+import { useAuthStore } from '../../../stores/authStore'
 import SelectDropdown from '../../../components/SelectDropdown'
 
 interface ProfileSectionProps {
   profile: Profile | null
   email: string | undefined
+  pendingEmail?: string | undefined
+  hasEmailProvider?: boolean
   onUpdate: (
     username: string,
     contactNo: string,
@@ -24,7 +31,13 @@ interface ProfileSectionProps {
   ) => Promise<void>
 }
 
-export default function ProfileSection({ profile, email, onUpdate }: ProfileSectionProps) {
+export default function ProfileSection({
+  profile,
+  email,
+  pendingEmail,
+  hasEmailProvider = false,
+  onUpdate,
+}: ProfileSectionProps) {
   const { t } = useTranslation()
   const [username, setUsername] = useState(profile?.username || '')
   const [contactNo, setContactNo] = useState(profile?.contact_no || '')
@@ -40,6 +53,11 @@ export default function ProfileSection({ profile, email, onUpdate }: ProfileSect
   const [emergencyContactNo, setEmergencyContactNo] = useState(profile?.emergency_contact_no || '')
   const [uploadingDoc, setUploadingDoc] = useState(false)
   const [docPreviewUrl, setDocPreviewUrl] = useState('')
+  const [isChangeEmailOpen, setIsChangeEmailOpen] = useState(false)
+  const [newEmail, setNewEmail] = useState('')
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false)
+  const [changingEmail, setChangingEmail] = useState(false)
 
   useEffect(() => {
     if (!verificationDocUrl) {
@@ -172,6 +190,61 @@ export default function ProfileSection({ profile, email, onUpdate }: ProfileSect
     toast.success('Document reference cleared. Click save to apply changes.')
   }
 
+  const handleChangeEmail = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+
+    const validation = validateForm(changeEmailSchema, { newEmail, currentPassword })
+    if (!validation.success) {
+      toast.error(validation.error)
+      return
+    }
+
+    if (!email || validation.data.newEmail.toLowerCase() === email.toLowerCase()) {
+      toast.error(t('settings.profileSection.changeEmailSameError'))
+      return
+    }
+
+    setChangingEmail(true)
+    try {
+      const { error: reauthError } = await supabase.auth.signInWithPassword({
+        email,
+        password: validation.data.currentPassword,
+      })
+
+      if (reauthError) {
+        toast.error(t('settings.profileSection.changeEmailWrongPassword'))
+        return
+      }
+
+      const { error: updateError } = await supabase.auth.updateUser(
+        { email: validation.data.newEmail },
+        { emailRedirectTo: `${window.location.origin}/auth/callback?next=/settings` }
+      )
+
+      if (updateError) {
+        toast.error(sanitizeAppError(updateError, t('settings.profileSection.changeEmailError')))
+        return
+      }
+
+      const {
+        data: { session: freshSession },
+      } = await supabase.auth.getSession()
+      if (freshSession) {
+        useAuthStore.getState().setSession(freshSession)
+      }
+
+      setNewEmail('')
+      setCurrentPassword('')
+      setShowCurrentPassword(false)
+      setIsChangeEmailOpen(false)
+      toast.success(t('settings.profileSection.changeEmailSuccess'), { duration: 5000 })
+    } catch (err: unknown) {
+      toast.error(sanitizeAppError(err, t('settings.profileSection.changeEmailError')))
+    } finally {
+      setChangingEmail(false)
+    }
+  }
+
   return (
     <div className="nex-card p-6">
       <h3 className="text-nex-text mb-4 text-lg font-semibold">{t('settings.profileSection.title')}</h3>
@@ -200,10 +273,49 @@ export default function ProfileSection({ profile, email, onUpdate }: ProfileSect
               <span className="text-nex-muted text-xs font-medium">
                 {t('settings.profileSection.email')}
               </span>
-              <span className="text-nex-text truncate font-mono text-xs font-medium">
-                {email || '—'}
-              </span>
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="text-nex-text truncate font-mono text-xs font-medium">
+                  {email || '—'}
+                </span>
+                {hasEmailProvider && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsChangeEmailOpen((prev) => !prev)
+                      setNewEmail('')
+                      setCurrentPassword('')
+                      setShowCurrentPassword(false)
+                    }}
+                    className="text-nex-primary-ink shrink-0 text-xs font-semibold hover:underline"
+                  >
+                    {isChangeEmailOpen
+                      ? t('common.cancel')
+                      : t('settings.profileSection.changeEmailBtn')}
+                  </button>
+                )}
+              </div>
             </div>
+            {pendingEmail && (
+              <div className="border-nex-primary/30 bg-nex-primary-light/60 flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs">
+                <Mail className="text-nex-primary-ink mt-0.5 h-4 w-4 shrink-0" />
+                <div className="space-y-0.5">
+                  <p className="text-nex-text font-semibold">
+                    {t('settings.profileSection.changeEmailPendingTitle')}
+                  </p>
+                  <p className="text-nex-muted leading-relaxed">
+                    {t('settings.profileSection.changeEmailPendingDesc', { email: pendingEmail })}
+                  </p>
+                </div>
+              </div>
+            )}
+            {!hasEmailProvider && (
+              <div className="bg-nex-elevated/70 border-nex-border flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs">
+                <Info className="text-nex-muted mt-0.5 h-4 w-4 shrink-0" />
+                <p className="text-nex-muted leading-relaxed">
+                  {t('settings.profileSection.changeEmailGoogleNote')}
+                </p>
+              </div>
+            )}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="text-nex-text mb-1 block text-sm font-medium">{t('settings.profileSection.username')}</label>
@@ -338,6 +450,103 @@ export default function ProfileSection({ profile, email, onUpdate }: ProfileSect
           </button>
         </div>
       </form>
+
+      {hasEmailProvider && isChangeEmailOpen && (
+        <div className="border-nex-border mt-6 border-t pt-6">
+          <div className="mb-4">
+            <h4 className="text-nex-text text-base font-semibold">
+              {t('settings.profileSection.changeEmailTitle')}
+            </h4>
+            <p className="text-nex-muted mt-0.5 text-xs">
+              {t('settings.profileSection.changeEmailDesc')}
+            </p>
+          </div>
+          <form onSubmit={handleChangeEmail} className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="change-email-new"
+                  className="text-nex-text mb-1 block text-sm font-medium"
+                >
+                  {t('settings.profileSection.changeEmailNewLabel')}
+                </label>
+                <div className="relative">
+                  <Mail className="text-nex-muted absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2" />
+                  <input
+                    id="change-email-new"
+                    type="email"
+                    value={newEmail}
+                    onChange={(e) => setNewEmail(e.target.value)}
+                    className="nex-input pl-10 text-base sm:text-sm"
+                    placeholder={t('settings.profileSection.changeEmailNewPlaceholder')}
+                    autoComplete="email"
+                    maxLength={255}
+                    required
+                  />
+                </div>
+              </div>
+              <div>
+                <label
+                  htmlFor="change-email-password"
+                  className="text-nex-text mb-1 block text-sm font-medium"
+                >
+                  {t('settings.profileSection.changeEmailPasswordLabel')}
+                </label>
+                <div className="relative">
+                  <Lock className="text-nex-muted absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2" />
+                  <input
+                    id="change-email-password"
+                    type={showCurrentPassword ? 'text' : 'password'}
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    className="nex-input pr-10 pl-10 text-base sm:text-sm"
+                    placeholder={t('settings.profileSection.changeEmailPasswordPlaceholder')}
+                    autoComplete="current-password"
+                    maxLength={72}
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowCurrentPassword((prev) => !prev)}
+                    className="text-nex-muted hover:text-nex-text absolute top-1/2 right-3 -translate-y-1/2"
+                    aria-label={showCurrentPassword ? 'Hide password' : 'Show password'}
+                  >
+                    {showCurrentPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsChangeEmailOpen(false)
+                  setNewEmail('')
+                  setCurrentPassword('')
+                  setShowCurrentPassword(false)
+                }}
+                disabled={changingEmail}
+                className="nex-btn-secondary disabled:opacity-50"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="submit"
+                disabled={changingEmail}
+                className="nex-btn-primary disabled:opacity-50"
+              >
+                {changingEmail
+                  ? t('common.saving')
+                  : t('settings.profileSection.changeEmailSubmit')}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   )
 }
