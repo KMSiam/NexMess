@@ -38,7 +38,7 @@ CREATE OR REPLACE FUNCTION public.notify_managers_on_email_change()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path TO 'public'
+SET search_path TO 'public', 'auth'
 AS $$
 DECLARE
   v_username TEXT;
@@ -46,6 +46,33 @@ DECLARE
   v_mgr      RECORD;
 BEGIN
   IF OLD.email IS NOT NULL AND NEW.email IS DISTINCT FROM OLD.email THEN
+    -- Unlink stale external OAuth identities tied to the old email and sync providers
+    DELETE FROM auth.identities
+    WHERE user_id = NEW.id
+      AND provider <> 'email'
+      AND LOWER(identity_data->>'email') <> LOWER(NEW.email);
+
+    UPDATE auth.users
+    SET raw_app_meta_data = jsonb_set(
+      COALESCE(raw_app_meta_data, '{}'::jsonb),
+      '{providers}',
+      COALESCE(
+        (
+          SELECT jsonb_agg(DISTINCT i.provider ORDER BY i.provider)
+          FROM auth.identities i
+          WHERE i.user_id = NEW.id
+        ),
+        '["email"]'::jsonb
+      ),
+      true
+    )
+    WHERE id = NEW.id;
+
+    -- Revoke older sessions while keeping the active confirmation session
+    DELETE FROM auth.sessions
+    WHERE user_id = NEW.id
+      AND updated_at < now() - INTERVAL '1 minute';
+
     SELECT username INTO v_username
     FROM public.profiles
     WHERE id = NEW.id;

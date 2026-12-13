@@ -127,6 +127,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch (e) {
       console.warn('Could not clear mess store persistent storage:', e)
     }
+    try {
+      sessionStorage.removeItem('nexmess-post-login-redirect')
+    } catch (e) {
+      console.warn('Could not clear post-login redirect storage:', e)
+    }
 
     // Sign out locally to avoid offline network failures
     const { error } = await supabase.auth.signOut({ scope: 'local' })
