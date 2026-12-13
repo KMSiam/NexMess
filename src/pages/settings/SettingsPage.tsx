@@ -436,21 +436,33 @@ export default function SettingsPage() {
   }
 
   const handleConfirmDeleteAccount = async () => {
-    if (!user?.id) return
+    if (!user?.id || confirmActionLockRef.current) return
 
-    const { error } = await supabase
-      .from('profiles')
-      .update({ deleted_at: new Date().toISOString() })
-      .eq('id', user.id)
+    confirmActionLockRef.current = true
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ deleted_at: new Date().toISOString() })
+        .eq('id', user.id)
 
-    if (error) {
-      toast.error(sanitizeAppError(error, 'Failed to deactivate account'))
-    } else {
+      if (error) {
+        toast.error(sanitizeAppError(error, 'Failed to deactivate account'))
+        return
+      }
+
+      // Clean up any pending join requests and local device push subscription (best-effort)
+      await Promise.allSettled([
+        supabase.from('mess_members').delete().eq('user_id', user.id).eq('status', 'pending'),
+        unsubscribeFromPush(user.id),
+      ])
+
       toast.success('Account deactivated. Signing out...')
       setConfirmDeleteAccountOpen(false)
       const { signOut } = useAuthStore.getState()
       await signOut()
       navigate('/')
+    } finally {
+      confirmActionLockRef.current = false
     }
   }
 
