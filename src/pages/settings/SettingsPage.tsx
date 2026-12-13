@@ -26,7 +26,6 @@ import { sanitizeAppError } from '../../lib/errorHandler'
 import { formatNumber, isApprovedManager } from '../../lib/utils'
 
 import { usePageTitle } from '../../hooks/usePageTitle'
-import { createRealtimeChannelName } from '../../hooks/useRealtimeTable'
 import ProfileSection from './components/ProfileSection'
 import PushNotificationSection from './components/PushNotificationSection'
 import MessDetailsSection from './components/MessDetailsSection'
@@ -50,15 +49,19 @@ export default function SettingsPage() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const { profile, user, updateProfile } = useAuthStore()
-  const { currentMess, members, fetchMembers, fetchUserMesses } = useMessStore()
+  const { currentMess, members, fetchMembers, fetchUserMesses, leaveMess, removeMember } =
+    useMessStore()
 
   const [pushEnabled, setPushEnabled] = useState(false)
   const [pushLoading, setPushLoading] = useState(false)
   const [testPushLoading, setTestPushLoading] = useState(false)
 
   const tabParam = searchParams.get('tab') as SettingsTab | null
+  const isMessOnlyTab = tabParam === 'members' || tabParam === 'mess'
   const activeTab: SettingsTab =
-    tabParam && VALID_SETTINGS_TABS.has(tabParam) ? tabParam : 'profile'
+    tabParam && VALID_SETTINGS_TABS.has(tabParam) && (currentMess || !isMessOnlyTab)
+      ? tabParam
+      : 'profile'
 
   const handleTabChange = (nextTab: SettingsTab) => {
     const next = new URLSearchParams(searchParams)
@@ -86,13 +89,17 @@ export default function SettingsPage() {
 
   const settingsTabs = [
     { key: 'profile' as const, label: t('settings.tabs.profile'), icon: User },
-    {
-      key: 'members' as const,
-      label: t('settings.tabs.members'),
-      icon: Users,
-      badge: pendingMembers.length > 0 ? pendingMembers.length : undefined,
-    },
-    { key: 'mess' as const, label: t('settings.tabs.mess'), icon: Home },
+    ...(currentMess
+      ? [
+          {
+            key: 'members' as const,
+            label: t('settings.tabs.members'),
+            icon: Users,
+            badge: pendingMembers.length > 0 ? pendingMembers.length : undefined,
+          },
+          { key: 'mess' as const, label: t('settings.tabs.mess'), icon: Home },
+        ]
+      : []),
     { key: 'notifications' as const, label: t('settings.tabs.notifications'), icon: Bell },
     { key: 'preferences' as const, label: t('settings.tabs.preferences'), icon: Languages },
     {
@@ -105,26 +112,7 @@ export default function SettingsPage() {
 
   useEffect(() => {
     if (currentMess?.id) {
-      fetchMembers(currentMess.id)
-
-      // Real-time listener for member status changes
-      const channel = supabase
-        .channel(createRealtimeChannelName(`members-${currentMess.id}`))
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'mess_members',
-            filter: `mess_id=eq.${currentMess.id}`,
-          },
-          () => fetchMembers(currentMess.id)
-        )
-        .subscribe()
-
-      return () => {
-        supabase.removeChannel(channel)
-      }
+      void fetchMembers(currentMess.id)
     }
   }, [currentMess?.id, fetchMembers])
 
@@ -197,7 +185,11 @@ export default function SettingsPage() {
     if (!currentMess?.id || !isManager) return
     const { error } = await supabase
       .from('mess_members')
-      .update({ status: 'approved' })
+      .update({
+        status: 'approved',
+        joined_at: new Date().toISOString(),
+        left_at: null,
+      })
       .eq('mess_id', currentMess.id)
       .eq('user_id', userId)
     if (error) {
@@ -274,7 +266,7 @@ export default function SettingsPage() {
     const isTargetManager = targetMember?.role === 'manager'
     const managersCount = approvedMembers.filter((m) => m.role === 'manager').length
 
-    if (isTargetManager && managersCount === 1) {
+    if (isTargetManager && managersCount <= 1) {
       toast.error(
         'This member is the only manager. Make someone else manager or delete the mess to remove them.'
       )
@@ -284,38 +276,20 @@ export default function SettingsPage() {
 
     confirmActionLockRef.current = true
     try {
-      const { error } = await supabase
-        .from('mess_members')
-        .update({ status: 'left', left_at: new Date().toISOString() })
-        .eq('mess_id', currentMess.id)
-        .eq('user_id', removeMemberId)
-
-      if (error) {
-        toast.error(sanitizeAppError(error, 'Failed to remove member'))
-      } else {
-        toast.success('Member removed but past data saved')
-        const targetId = removeMemberId
-        const isSelf = targetId === user.id
-        setRemoveMemberId(null)
-
-        if (isSelf) {
-          await fetchUserMesses(user.id)
-          navigate('/')
-        } else {
-          if (currentMess.name) {
-            void createNotifications({
-              user_id: targetId,
-              mess_id: currentMess.id,
-              type: 'member_removed',
-              title: 'Removed from mess',
-              body: `You have been removed from ${currentMess.name} by the manager.`,
-              url: '/dashboard',
-              metadata: { mess_name: currentMess.name },
-            })
-          }
-          await fetchMembers(currentMess.id)
-        }
+      const targetId = removeMemberId
+      const isSelf = targetId === user.id
+      const res = await removeMember(currentMess.id, targetId, user.id)
+      toast.success(
+        res.cleared_schedules > 0
+          ? `Member removed (${res.cleared_schedules} upcoming bazaar duty cleared); past data saved`
+          : 'Member removed but past data saved'
+      )
+      setRemoveMemberId(null)
+      if (isSelf) {
+        navigate('/dashboard', { replace: true })
       }
+    } catch (err: unknown) {
+      toast.error(sanitizeAppError(err, 'Failed to remove member'))
     } finally {
       confirmActionLockRef.current = false
     }
@@ -415,7 +389,7 @@ export default function SettingsPage() {
   const handleConfirmLeaveMess = async () => {
     if (!currentMess || !user || confirmActionLockRef.current) return
     const managersCount = approvedMembers.filter((m) => m.role === 'manager').length
-    if (isManager && managersCount === 1) {
+    if (isManager && managersCount <= 1) {
       toast.error(
         'You are the only manager. Make someone else manager or delete the mess to leave.'
       )
@@ -425,38 +399,18 @@ export default function SettingsPage() {
 
     confirmActionLockRef.current = true
     try {
-      const { error } = await supabase
-        .from('mess_members')
-        .update({ status: 'left', left_at: new Date().toISOString() })
-        .eq('mess_id', currentMess.id)
-        .eq('user_id', user.id)
-
-      if (error) {
-        toast.error(sanitizeAppError(error, 'Failed to leave mess'))
-        return
-      }
-
-      const managerIds = approvedMembers
-        .filter((m) => m.role === 'manager' && m.user_id !== user.id)
-        .map((m) => m.user_id)
-      if (managerIds.length > 0 && currentMess.name) {
-        void createNotifications(
-          managerIds.map((managerId) => ({
-            user_id: managerId,
-            mess_id: currentMess.id,
-            type: 'member_left',
-            title: 'Member Left Mess',
-            body: `${profile?.username || 'A member'} left ${currentMess.name}.`,
-            url: '/settings?tab=members',
-            metadata: { mess_name: currentMess.name, user_id: user.id },
-          }))
-        )
-      }
-
-      toast.success('You have left the mess.')
+      const leftMessName = currentMess.name
+      await leaveMess(currentMess.id, user.id)
+      const nextMess = useMessStore.getState().currentMess
+      toast.success(
+        nextMess
+          ? `You left ${leftMessName}. Switched to ${nextMess.name}.`
+          : `You have left ${leftMessName}.`
+      )
       setConfirmLeaveOpen(false)
-      await fetchUserMesses(user.id)
-      navigate('/')
+      navigate('/dashboard', { replace: true })
+    } catch (err: unknown) {
+      toast.error(sanitizeAppError(err, 'Failed to leave mess'))
     } finally {
       confirmActionLockRef.current = false
     }
@@ -474,7 +428,7 @@ export default function SettingsPage() {
         toast.success('Mess permanently deleted.')
         setConfirmDeleteOpen(false)
         await fetchUserMesses(user.id)
-        navigate('/')
+        navigate('/dashboard', { replace: true })
       }
     } finally {
       confirmActionLockRef.current = false
@@ -574,7 +528,10 @@ export default function SettingsPage() {
             <DangerZone
               hasMess={!!currentMess}
               isManager={isManager}
+              isSoleManager={isManager && approvedMembers.filter((m) => m.role === 'manager').length <= 1}
+              memberCount={approvedMembers.length}
               messName={currentMess?.name}
+              onManageMembers={() => handleTabChange('members')}
               onLeave={() => setConfirmLeaveOpen(true)}
               onDelete={() => setConfirmDeleteOpen(true)}
               onDeleteAccount={() => setConfirmDeleteAccountOpen(true)}

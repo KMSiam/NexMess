@@ -666,7 +666,10 @@
       "title": "Danger Zone",
       "warning": "Proceed with caution. These actions cannot be undone.",
       "leaveTitle": "Leave Mess",
-      "leaveDesc": "Leave this mess. Your balance and historical data will be preserved.",
+      "leaveDesc": "Leave this mess. Your balance and historical data will be preserved, and any future meals or upcoming bazaar duties will be cleared.",
+      "soleManagerOtherMembers": "You are the only manager. Promote another member to manager first before leaving.",
+      "soleManagerOnlyMember": "You are the only remaining member and manager. Delete the mess below instead of leaving.",
+      "manageMembersBtn": "Manage Members",
       "deleteMessTitle": "Delete Mess",
       "deleteMessDesc": "Permanently delete this mess, along with all meals, costs, and member data. Irreversible.",
       "deleteAccountTitle": "Delete Account",
@@ -888,13 +891,15 @@
     "deposit": "Deposit Recorded",
     "notice": "Notice Board Update",
     "member": "Member Approved",
+    "memberLeft": "Member Left",
     "addedExpense": "{{user}} added {{category}} expense of {{amount}}",
     "depositedAmount": "{{user}} deposited {{amount}}",
     "addedExpenseDetail": "{{user}} added {{category}} expense: \"{{desc}}\"",
     "depositedFundsDetail": "{{user}} deposited funds: \"{{note}}\"",
     "regularDeposit": "Regular Deposit",
     "postedNotice": "{{user}} posted a notice: \"{{msg}}\"",
-    "joinedMess": "{{user}} joined the mess as {{role}}."
+    "joinedMess": "{{user}} joined the mess as {{role}}.",
+    "leftMess": "{{user}} left the mess."
   },
   "notFound": {
     "title": "404",

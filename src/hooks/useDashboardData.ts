@@ -389,6 +389,7 @@ export function useDashboardData(
     messId
       ? [
           { table: 'meals', filter: `mess_id=eq.${messId}` },
+          { table: 'market_schedules', filter: `mess_id=eq.${messId}` },
           { table: 'notices', filter: `mess_id=eq.${messId}` },
           { table: 'expenses', filter: `mess_id=eq.${messId}` },
           { table: 'deposits', filter: `mess_id=eq.${messId}` },

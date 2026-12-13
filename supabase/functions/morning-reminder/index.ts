@@ -76,16 +76,19 @@ Deno.serve(async (req) => {
     console.log(`[morning-reminder] Running for date: ${todayStr}`)
 
     // ─── 1. Generate Daily AI Report for ALL active messes (bounded concurrency) ───
-    const { data: activeMesses, error: messErr } = await supabase
+    const { data: activeMemberships, error: messErr } = await supabase
       .from('mess_members')
-      .select('mess_id')
+      .select('mess_id, user_id')
       .eq('status', 'approved')
 
     if (messErr) {
       console.error('Failed to fetch active messes:', messErr)
     }
 
-    const uniqueMessIds = [...new Set(activeMesses?.map((m) => m.mess_id) || [])]
+    const approvedMemberSet = new Set(
+      (activeMemberships || []).map((m) => `${m.mess_id}:${m.user_id}`)
+    )
+    const uniqueMessIds = [...new Set(activeMemberships?.map((m) => m.mess_id) || [])]
     let reportCount = 0
 
     const generateReportForMess = async (messId: string) => {
@@ -166,6 +169,11 @@ Deno.serve(async (req) => {
 
     for (const schedule of todaySchedules) {
       const { mess_id, user_id } = schedule
+      if (!messErr && !approvedMemberSet.has(`${mess_id}:${user_id}`)) {
+        console.log(`[morning-reminder] Skipping inactive/left member ${user_id} in mess ${mess_id}`)
+        skippedCount++
+        continue
+      }
       const username = (schedule.profiles as { username?: string } | null)?.username || 'Member'
       const messName = (schedule.messes as { name?: string } | null)?.name || 'your mess'
 

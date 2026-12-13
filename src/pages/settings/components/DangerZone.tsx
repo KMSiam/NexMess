@@ -1,10 +1,13 @@
-import { LogOut, Trash2, AlertTriangle, UserX } from 'lucide-react'
+import { LogOut, Trash2, AlertTriangle, UserX, Users } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 interface DangerZoneProps {
   hasMess: boolean
   isManager: boolean
+  isSoleManager?: boolean
+  memberCount?: number
   messName: string | undefined
+  onManageMembers?: () => void
   onLeave: () => void
   onDelete: () => void
   onDeleteAccount: () => void
@@ -13,12 +16,21 @@ interface DangerZoneProps {
 export default function DangerZone({
   hasMess,
   isManager,
+  isSoleManager = false,
+  memberCount = 0,
   messName,
+  onManageMembers,
   onLeave,
   onDelete,
   onDeleteAccount,
 }: DangerZoneProps) {
   const { t } = useTranslation()
+
+  const soleManagerHint = isSoleManager
+    ? memberCount > 1
+      ? t('settings.dangerSection.soleManagerOtherMembers')
+      : t('settings.dangerSection.soleManagerOnlyMember')
+    : null
 
   return (
     <div className="mt-6 space-y-6">
@@ -33,16 +45,28 @@ export default function DangerZone({
               <p className="text-nex-warning text-sm font-medium">
                 {t('settings.dangerSection.leaveTitle')}
               </p>
-              <p className="text-nex-muted mt-1 max-w-sm text-xs">
-                {t('settings.dangerSection.leaveDesc')}
+              <p className="text-nex-muted mt-1 max-w-md text-xs">
+                {soleManagerHint || t('settings.dangerSection.leaveDesc')}
               </p>
             </div>
-            <button
-              onClick={onLeave}
-              className="nex-btn-secondary !border-nex-warning/30 !text-nex-warning hover:!bg-nex-warning-light flex shrink-0 items-center justify-center gap-2 text-sm"
-            >
-              <LogOut className="h-4 w-4" /> {t('settings.dangerSection.leaveTitle')}
-            </button>
+            {isSoleManager && memberCount > 1 && onManageMembers ? (
+              <button
+                type="button"
+                onClick={onManageMembers}
+                className="nex-btn-secondary !border-nex-warning/30 !text-nex-warning hover:!bg-nex-warning-light flex shrink-0 items-center justify-center gap-2 text-sm"
+              >
+                <Users className="h-4 w-4" /> {t('settings.dangerSection.manageMembersBtn')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onLeave}
+                disabled={isSoleManager}
+                className="nex-btn-secondary !border-nex-warning/30 !text-nex-warning hover:!bg-nex-warning-light flex shrink-0 items-center justify-center gap-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <LogOut className="h-4 w-4" /> {t('settings.dangerSection.leaveTitle')}
+              </button>
+            )}
           </div>
         </div>
       )}

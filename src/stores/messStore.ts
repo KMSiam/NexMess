@@ -5,6 +5,14 @@ import { sanitizeAppError } from '../lib/errorHandler'
 import { Mess, MessMember } from '../types/database'
 
 let membersRequestSeq = 0
+let messesRequestSeq = 0
+
+export interface LeaveOrRemoveResult {
+  ok: boolean
+  cleared_future_meals: number
+  cleared_schedules: number
+  new_manager_id: string | null
+}
 
 export interface MessInvitePreview {
   id: string
@@ -22,6 +30,7 @@ interface MessState {
   pendingRequests: { mess_id: string; messes: Mess }[]
   members: MessMember[]
   loading: boolean
+  hasFetchedMesses: boolean
 
   fetchUserMesses: (userId: string) => Promise<void>
   setCurrentMess: (mess: Mess) => void
@@ -31,6 +40,8 @@ interface MessState {
   findMessByCode: (code: string) => Promise<MessInvitePreview | null>
   joinMess: (code: string, userId: string) => Promise<{ success: boolean; error?: string }>
   cancelJoinRequest: (messId: string, userId: string) => Promise<void>
+  leaveMess: (messId: string, userId: string) => Promise<LeaveOrRemoveResult>
+  removeMember: (messId: string, targetUserId: string, actorUserId: string) => Promise<LeaveOrRemoveResult>
   reset: () => void
 }
 
@@ -42,8 +53,10 @@ export const useMessStore = create<MessState>()(
       pendingRequests: [],
       members: [],
       loading: false,
+      hasFetchedMesses: false,
 
       fetchUserMesses: async (userId: string) => {
+        const reqId = ++messesRequestSeq
         set({ loading: true })
         try {
           const { data: memberships, error } = await supabase
@@ -51,6 +64,8 @@ export const useMessStore = create<MessState>()(
             .select('mess_id, status, role, messes(*)')
             .eq('user_id', userId)
             .in('status', ['approved', 'pending'])
+
+          if (reqId !== messesRequestSeq) return
 
           if (error) {
             console.error('[messStore] fetchUserMesses failed:', sanitizeAppError(error, 'Failed to load messes'))
@@ -75,16 +90,19 @@ export const useMessStore = create<MessState>()(
                 set({ currentMess: stillMember })
                 void get().fetchMembers(stillMember.id)
               } else if (messes.length > 0) {
-                void get().setCurrentMess(messes[0])
+                get().setCurrentMess(messes[0])
               } else {
+                membersRequestSeq += 1
                 set({ currentMess: null, members: [] })
               }
             } else if (messes.length > 0) {
-              void get().setCurrentMess(messes[0])
+              get().setCurrentMess(messes[0])
             }
           }
         } finally {
-          set({ loading: false })
+          if (reqId === messesRequestSeq) {
+            set({ loading: false, hasFetchedMesses: true })
+          }
         }
       },
 
@@ -214,12 +232,16 @@ export const useMessStore = create<MessState>()(
         if (existing && existing.status === 'approved') {
           return { success: false, error: 'You are already a member.' }
         }
+        if (existing && existing.status === 'pending') {
+          return { success: false, error: 'You already have a pending request for this mess.' }
+        }
 
         const { error } = await supabase.from('mess_members').upsert({
           mess_id: mess.id,
           user_id: userId,
           status: 'pending',
           role: 'member',
+          joined_at: new Date().toISOString(),
           left_at: null,
         })
 
@@ -242,9 +264,55 @@ export const useMessStore = create<MessState>()(
         await get().fetchUserMesses(userId)
       },
 
+      leaveMess: async (messId, userId) => {
+        const { data, error } = await supabase.rpc('leave_or_remove_member', {
+          p_mess_id: messId,
+          p_target_user_id: userId,
+        })
+        if (error) {
+          throw new Error(sanitizeAppError(error, 'Failed to leave mess'))
+        }
+        await get().fetchUserMesses(userId)
+        return (data as LeaveOrRemoveResult) ?? {
+          ok: true,
+          cleared_future_meals: 0,
+          cleared_schedules: 0,
+          new_manager_id: null,
+        }
+      },
+
+      removeMember: async (messId, targetUserId, actorUserId) => {
+        const { data, error } = await supabase.rpc('leave_or_remove_member', {
+          p_mess_id: messId,
+          p_target_user_id: targetUserId,
+        })
+        if (error) {
+          throw new Error(sanitizeAppError(error, 'Failed to remove member'))
+        }
+        if (targetUserId === actorUserId) {
+          await get().fetchUserMesses(actorUserId)
+        } else {
+          await get().fetchMembers(messId)
+        }
+        return (data as LeaveOrRemoveResult) ?? {
+          ok: true,
+          cleared_future_meals: 0,
+          cleared_schedules: 0,
+          new_manager_id: null,
+        }
+      },
+
       reset: () => {
+        messesRequestSeq += 1
         membersRequestSeq += 1
-        set({ currentMess: null, messes: [], pendingRequests: [], members: [], loading: false })
+        set({
+          currentMess: null,
+          messes: [],
+          pendingRequests: [],
+          members: [],
+          loading: false,
+          hasFetchedMesses: false,
+        })
       },
     }),
     {

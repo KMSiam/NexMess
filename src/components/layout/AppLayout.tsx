@@ -23,18 +23,30 @@ import {
   ChevronDown,
   Sparkles,
 } from 'lucide-react'
+import { createRealtimeChannelName } from '../../hooks/useRealtimeTable'
 import NotificationBell from '../NotificationBell'
 import LanguageSwitcher from '../LanguageSwitcher'
 import GlobalErrorBoundary from '../GlobalErrorBoundary'
 import { getInitials } from '../../lib/utils'
 import logoIcon from '../../assets/logo-icon.svg'
 
+const MESS_SCOPED_ROUTES = ['/meals', '/finance', '/market', '/nexmess-ai', '/chat', '/activity']
+
 export default function AppLayout() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const location = useLocation()
   const { profile, signOut } = useAuthStore()
-  const { currentMess, messes, setCurrentMess, fetchUserMesses, reset: resetMess } = useMessStore()
+  const {
+    currentMess,
+    messes,
+    loading: messLoading,
+    hasFetchedMesses,
+    setCurrentMess,
+    fetchUserMesses,
+    fetchMembers,
+    reset: resetMess,
+  } = useMessStore()
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => typeof window !== 'undefined' && window.innerWidth < 1024
   )
@@ -84,26 +96,63 @@ export default function AppLayout() {
     navigate('/', { replace: true })
   }
 
-  // Listen for realtime updates to the user's own membership status (e.g. approval) to refresh mess information.
+  // Listen for realtime updates to the user's own membership status (e.g. approval or removal)
   useEffect(() => {
     if (!profile?.id) return
 
+    let timer: ReturnType<typeof setTimeout> | null = null
     const channel = supabase
-      .channel(`user-membership-${profile.id}`)
+      .channel(createRealtimeChannelName(`user-membership-${profile.id}`))
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'mess_members', filter: `user_id=eq.${profile.id}` },
         () => {
-          // If status changes (like being approved), refresh the mess list
-          fetchUserMesses(profile.id)
+          if (timer) clearTimeout(timer)
+          timer = setTimeout(() => {
+            void fetchUserMesses(profile.id)
+          }, 150)
         }
       )
       .subscribe()
 
     return () => {
+      if (timer) clearTimeout(timer)
       supabase.removeChannel(channel)
     }
   }, [profile?.id, fetchUserMesses])
+
+  // Keep current mess's member list synchronized across all pages (Dashboard, Finance, Meals, Market, Settings)
+  useEffect(() => {
+    if (!currentMess?.id) return
+
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const channel = supabase
+      .channel(createRealtimeChannelName(`mess-members-${currentMess.id}`))
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'mess_members', filter: `mess_id=eq.${currentMess.id}` },
+        () => {
+          if (timer) clearTimeout(timer)
+          timer = setTimeout(() => {
+            void fetchMembers(currentMess.id)
+          }, 250)
+        }
+      )
+      .subscribe()
+
+    return () => {
+      if (timer) clearTimeout(timer)
+      supabase.removeChannel(channel)
+    }
+  }, [currentMess?.id, fetchMembers])
+
+  // Redirect away from mess-only routes when user no longer has an active mess
+  useEffect(() => {
+    if (!hasFetchedMesses || messLoading || currentMess) return
+    if (MESS_SCOPED_ROUTES.some((route) => location.pathname.startsWith(route))) {
+      navigate('/dashboard', { replace: true })
+    }
+  }, [hasFetchedMesses, messLoading, currentMess, location.pathname, navigate])
 
   return (
     <div className="bg-nex-bg flex min-h-dvh">

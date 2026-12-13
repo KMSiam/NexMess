@@ -597,15 +597,24 @@ export default function MealsPage() {
 
             <div className="divide-nex-border max-h-[55vh] divide-y overflow-y-auto">
               {members
-                .filter((m) => m.status === 'approved')
+                .filter(
+                  (m) =>
+                    m.status === 'approved' ||
+                    meals.some((r) => r.user_id === m.user_id && r.date === detailDate)
+                )
                 .map((m) => {
                   const row = meals.find((r) => r.user_id === m.user_id && r.date === detailDate)
                   const p = m.profiles as { username?: string } | null
                   return (
                     <div key={m.user_id} className="flex items-center justify-between gap-2 py-2.5 text-xs">
-                      <span className="text-nex-text truncate font-medium">
-                        {p?.username || t('common.member')}
+                      <span className="text-nex-text flex items-center gap-1.5 truncate font-medium">
+                        <span className="truncate">{p?.username || t('common.member')}</span>
                         {m.user_id === user?.id ? ` ${t('meals.you')}` : ''}
+                        {m.status === 'left' && (
+                          <span className="bg-nex-danger-light text-nex-danger shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold tracking-wider uppercase">
+                            {t('finance.summaryTable.leftBadge')}
+                          </span>
+                        )}
                       </span>
                       <div className="flex shrink-0 items-center gap-2">
                         <span
@@ -628,7 +637,7 @@ export default function MealsPage() {
                           {t('meals.dinnerBadge')}: {row?.dinner ? formatNumber(1) : formatNumber(0)}
                           {(row?.guest_dinner || 0) > 0 ? `+${formatNumber(row?.guest_dinner || 0)}` : ''}
                         </span>
-                        {isManager && (
+                        {isManager && m.status === 'approved' && (
                           <button
                             type="button"
                             onClick={() => {

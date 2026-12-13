@@ -65,7 +65,7 @@ export default function ActivityLogPage() {
           .limit(20),
         supabase
           .from('mess_members')
-          .select('joined_at, role, status, profiles(username)')
+          .select('user_id, joined_at, left_at, role, status, profiles(username)')
           .eq('mess_id', currentMess.id)
           .order('joined_at', { ascending: false })
           .limit(20),
@@ -137,19 +137,32 @@ export default function ActivityLogPage() {
 
       // Members
       memberRes.data?.forEach((m: any) => {
-        if (m.status === 'approved') {
+        if (m.status === 'approved' || m.status === 'left') {
           const roleLabel = t(`common.${m.role || 'member'}`, { defaultValue: m.role })
+          const username = m.profiles?.username || t('common.member')
           compiledLogs.push({
-            id: `mem-${m.joined_at}`,
+            id: `mem-join-${m.user_id || m.joined_at}`,
             type: 'member',
             title: t('activity.member'),
             description: t('activity.joinedMess', {
-              user: m.profiles?.username || t('common.member'),
+              user: username,
               role: roleLabel,
             }),
             created_at: m.joined_at,
             user: m.profiles?.username,
           })
+          if (m.status === 'left' && m.left_at) {
+            compiledLogs.push({
+              id: `mem-left-${m.user_id || m.left_at}`,
+              type: 'member',
+              title: t('activity.memberLeft'),
+              description: t('activity.leftMess', {
+                user: username,
+              }),
+              created_at: m.left_at,
+              user: m.profiles?.username,
+            })
+          }
         }
       })
 
