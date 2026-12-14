@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NexMess — Project &amp; Release Technical Report (v2.25.7)</title>
+  <title>NexMess — Project &amp; Release Technical Report (v2.25.8)</title>
   <style>
     :root {
       /* Warm Sage & Stone MD3 Editorial Theme (Light & Print Default) */
@@ -381,6 +381,12 @@
     p {
       margin: 0 0 10px;
       text-align: justify;
+    }
+
+    p.route-meta {
+      text-align: left;
+      color: var(--nex-muted);
+      font-size: 10.2pt;
     }
 
     ul, ol {
@@ -832,6 +838,10 @@
         margin: 0;
       }
 
+      * {
+        transition: none !important;
+      }
+
       .no-print-bar {
         display: none !important;
       }
@@ -872,11 +882,33 @@
     @media (max-width: 780px) {
       .report-sheet {
         padding: 18px 16px;
+        min-width: 0;
+      }
+      p,
+      li {
+        text-align: left;
+      }
+      code {
+        overflow-wrap: anywhere;
+        word-break: break-word;
+      }
+      table.report-table,
+      table.cover-meta-table {
+        display: block;
+        width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
       }
       .screenshot-pair,
       .screenshot-grid-2,
       .why-how-grid {
         grid-template-columns: 1fr;
+      }
+      .why-card,
+      .how-card,
+      .why-how-card,
+      .screenshot-slot {
+        min-width: 0;
       }
       .no-print-bar {
         left: 12px;
@@ -891,7 +923,7 @@
 
   <!-- Floating Print, Navigation & Theme Preview Bar -->
   <div class="no-print-bar">
-    <span class="badge-ver">v2.25.7</span>
+    <span class="badge-ver">v2.25.8</span>
     <a href="#toc">Table of Contents</a>
     <a href="#sec-4">Features &amp; Screenshots</a>
     <a href="#sec-10">Update Log</a>
@@ -957,7 +989,7 @@
           </tr>
           <tr>
             <th>Current Version</th>
-            <td><code>v2.25.7</code> (Single Source of Truth: <code>package.json</code> &rarr; <code>APP_VERSION</code>)</td>
+            <td><code>v2.25.8</code> (Single Source of Truth: <code>package.json</code> &rarr; <code>APP_VERSION</code>)</td>
           </tr>
           <tr>
             <th>Maintainer / Author</th>
@@ -1003,7 +1035,7 @@
       <ul class="toc-list">
         <li><a class="toc-l1" href="#sec-1"><span>1. Objectives &amp; Scope</span><span class="toc-tag">Section 1</span></a></li>
         <li><a class="toc-l1" href="#sec-2"><span>2. System Architecture Diagram</span><span class="toc-tag">Section 2</span></a></li>
-        <li><a class="toc-l2" href="#sec-2-1"><span>2.1 Three-Tier System Architecture Diagram (v2.25.7)</span><span class="toc-tag">Figure 1</span></a></li>
+        <li><a class="toc-l2" href="#sec-2-1"><span>2.1 Three-Tier System Architecture Diagram (v2.25.8)</span><span class="toc-tag">Figure 1</span></a></li>
         <li><a class="toc-l2" href="#sec-2-2"><span>2.2 Technology Stack Summary</span><span class="toc-tag">Table 2.1</span></a></li>
         <li><a class="toc-l1" href="#sec-3"><span>3. Database Schema &amp; ER Diagram</span><span class="toc-tag">Section 3</span></a></li>
         <li><a class="toc-l2" href="#sec-3-1"><span>3.1 Entity-Relationship (ER) Diagram</span><span class="toc-tag">Figure 2</span></a></li>
@@ -1102,7 +1134,7 @@
         <strong>NexMess</strong> is a production-grade, full-stack Progressive Web Application (PWA) designed to digitise, automate, and streamline the management of shared-living <em>mess</em> (communal dining and apartment) systems common among university students and working professionals in South Asia. The platform eliminates manual meal notebooks, opaque grocery splitting, uncoordinated bazaar (grocery shopping) duties, and fragmented group messaging by consolidating every workflow into a single bilingual (English &amp; Bengali) real-time system.
       </p>
       <p>
-        Since its initial MVP release, NexMess has evolved into a resilient multi-tenant platform (<code>v2.25.7</code>) featuring a Warm Sage &amp; Stone Material Design 3 (MD3) theme system (both Light Ivory and Warm Obsidian Dark modes), dual-thread AI assistance (<strong>NexMessAI</strong>) with confirm-before-save natural-language action execution, voice-to-bazaar grocery logging, atomic member leave/removal with automatic manager succession, self-service personal Change Email with OAuth identity cleanup, automated monthly ledger archival, client-side vector PDF generation, and hardened database-level security.
+        Since its initial MVP release, NexMess has evolved into a resilient multi-tenant platform (<code>v2.25.8</code>) featuring a Warm Sage &amp; Stone Material Design 3 (MD3) theme system (both Light Ivory and Warm Obsidian Dark modes), dual-thread AI assistance (<strong>NexMessAI</strong>) with confirm-before-save natural-language action execution, voice-to-bazaar grocery logging, atomic member leave/removal with automatic manager succession, self-service personal Change Email with OAuth identity cleanup, automated monthly ledger archival, client-side vector PDF generation, and hardened database-level security.
       </p>
 
       <h2 class="section-title">1.2 Objectives</h2>
@@ -1142,7 +1174,7 @@
         NexMess operates on a three-tier cloud architecture connecting the client-side React 19 PWA with Supabase Backend-as-a-Service (BaaS), serverless Deno Edge Functions, external AI/search providers, and a Row-Level Security (RLS) protected PostgreSQL database.
       </p>
 
-      <h2 class="section-title" id="sec-2-1">2.1 Three-Tier System Architecture Diagram (v2.25.7)</h2>
+      <h2 class="section-title" id="sec-2-1">2.1 Three-Tier System Architecture Diagram (v2.25.8)</h2>
       <div class="diagram-box">
         <svg viewBox="0 0 920 610" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="NexMess Three-Tier System Architecture Diagram">
           <defs>
@@ -1274,7 +1306,7 @@
           </text>
         </svg>
       </div>
-      <div class="figure-caption">Figure 1: NexMess Three-Tier System Architecture Diagram (v2.25.7)</div>
+      <div class="figure-caption">Figure 1: NexMess Three-Tier System Architecture Diagram (v2.25.8)</div>
 
       <h2 class="section-title" id="sec-2-2">2.2 Technology Stack Summary</h2>
       <table class="report-table">
@@ -1744,7 +1776,7 @@
     <section id="sec-4">
       <h1 class="chapter-title" style="margin-top: 0;">4. Application Features &amp; Screenshot Placeholders</h1>
       <p>
-        This section documents <strong>every single page, subpage, route, tab, modal, and cross-cutting system</strong> in NexMess as of <code>v2.25.7</code>, detailing (1) why each feature exists, (2) how it works under the hood (including controls and Manager vs. Member RBAC differences), and (3) dedicated, print-ready blank screenshot placeholder frames matching Mobile and Desktop viewports.
+        This section documents <strong>every single page, subpage, route, tab, modal, and cross-cutting system</strong> in NexMess as of <code>v2.25.8</code>, detailing (1) why each feature exists, (2) how it works under the hood (including controls and Manager vs. Member RBAC differences), and (3) dedicated, print-ready blank screenshot placeholder frames matching Mobile and Desktop viewports.
       </p>
 
 <!-- ==================== 4.1 APPLICATION SHELL, GUARDS & GLOBAL CHROME ==================== -->
@@ -2361,7 +2393,7 @@
 
       <!-- ==================== 4.5 DASHBOARD ==================== -->
       <h2 class="section-title" id="sec-4-5">4.5 Dashboard (Real-Time Operational Hub)</h2>
-      <p>
+      <p class="route-meta">
         Route: <code>/dashboard</code> &mdash; Source: <code>src/pages/dashboard/DashboardPage.tsx</code>, <code>src/hooks/useDashboardData.ts</code>, and 9 modular widgets in <code>src/pages/dashboard/components/</code>.
       </p>
       <div class="why-how-grid">
@@ -2742,7 +2774,7 @@
 
       <!-- ==================== 4.6 MEAL CALENDAR ==================== -->
       <h2 class="section-title" id="sec-4-6">4.6 Meal Calendar (Monthly Planning, Cut-Offs &amp; Overrides)</h2>
-      <p>
+      <p class="route-meta">
         Route: <code>/meals</code> &mdash; Source: <code>src/pages/meals/MealsPage.tsx</code> &amp; <code>src/lib/reportPdf.ts</code> (Daily Meal History Matrix).
       </p>
 
@@ -3280,7 +3312,7 @@
 
 <!-- ==================== 4.8 DUAL-THREAD NEXMESSAI ==================== -->
       <h2 class="section-title" id="sec-4-8">4.8 Dual-Thread NexMessAI &amp; Action Co-Pilot</h2>
-      <p>
+      <p class="route-meta">
         Route: <code>/nexmess-ai</code> &mdash; Source: <code>src/pages/market/components/AIMarketAssistant.tsx</code>, <code>AiActionCards.tsx</code>, <code>src/components/MarkdownRenderer.tsx</code>, <code>src/lib/executeAiAction.ts</code>, and Supabase Edge Function <code>supabase/functions/market-assistant/</code>.
       </p>
       <div class="why-how-grid">
@@ -3413,7 +3445,7 @@
 
       <!-- ==================== 4.9 MARKET: BAZAAR SCHEDULE & MEAL ROUTINE ==================== -->
       <h2 class="section-title" id="sec-4-9">4.9 Market Operations: Bazaar Schedule &amp; Meal Routine</h2>
-      <p>
+      <p class="route-meta">
         Route: <code>/market</code> (with URL query sync <code>?tab=routine</code>) &mdash; Source: <code>src/pages/market/MarketPage.tsx</code>, <code>BazaarSchedule.tsx</code>, <code>MealRoutine.tsx</code>, and <code>foodIcons.ts</code>.
       </p>
       <div class="note-callout">
@@ -3529,7 +3561,7 @@
 
       <!-- ==================== 4.10 GROUP CHAT ==================== -->
       <h2 class="section-title" id="sec-4-10">4.10 Real-Time Group Chat (Messaging, Media, Reactions &amp; @ai)</h2>
-      <p>
+      <p class="route-meta">
         Route: <code>/chat</code> &mdash; Source: <code>src/pages/chat/ChatPage.tsx</code>, <code>ChatBubble.tsx</code>, <code>ImageUploader.tsx</code>, <code>chatUtils.ts</code>, and <code>MarkdownRenderer.tsx</code>.
       </p>
 
@@ -3634,7 +3666,7 @@
 
       <!-- ==================== 4.11 ACTIVITY LOG ==================== -->
       <h2 class="section-title" id="sec-4-11">4.11 Activity Log &amp; Audit Feed</h2>
-      <p>
+      <p class="route-meta">
         Route: <code>/activity</code> &mdash; Source: <code>src/pages/activity/ActivityLogPage.tsx</code>.
       </p>
       <div class="why-how-grid">
@@ -4068,7 +4100,7 @@
     <section id="sec-6">
       <h1 class="chapter-title">6. Testing &amp; Quality Assurance</h1>
       <p>
-        NexMess pairs automated unit, integration, and E2E test suites in CI (Node 24 via <code>.github/workflows/ci.yml</code>) with comprehensive edge-case verification. As of <code>v2.25.7</code>, <strong>171/171 unit tests across 27 Vitest suites</strong> pass alongside Playwright smoke coverage.
+        NexMess pairs automated unit, integration, and E2E test suites in CI (Node 24 via <code>.github/workflows/ci.yml</code>) with comprehensive edge-case verification. As of <code>v2.25.8</code>, <strong>171/171 unit tests across 27 Vitest suites</strong> pass alongside Playwright smoke coverage.
       </p>
 
       <table class="report-table">
@@ -4162,7 +4194,7 @@
     <section id="sec-7">
       <h1 class="chapter-title" style="margin-top: 0;">7. Development Timeline</h1>
       <p>
-        The table below summarizes the engineering milestones from initial MVP creation through production hardening, the AI suite expansion, and atomic auth/member lifecycle updates up to <code>v2.25.7</code>.
+        The table below summarizes the engineering milestones from initial MVP creation through production hardening, the AI suite expansion, and atomic auth/member lifecycle updates up to <code>v2.25.8</code>.
       </p>
       <table class="report-table">
         <thead>
@@ -4199,7 +4231,7 @@
             <td>Voice-to-Bazaar logger, Dual Shared/Personal AI threads with Action Co-Pilot, <code>@ai</code> chat mentions, public AI sandbox, AI PDF executive summaries, <code>verifications</code> RLS fix, Dhaka timezone reconciliation, and initial A4 living technical report.</td>
           </tr>
           <tr>
-            <td><strong>Atomic Lifecycle, Change Email &amp; Report Overhaul</strong> (<code>v2.24.7 &ndash; v2.25.7</code>)</td>
+            <td><strong>Atomic Lifecycle, Change Email &amp; Report Overhaul</strong> (<code>v2.24.7 &ndash; v2.25.8</code>)</td>
             <td>Dec 11 &ndash; 14, 2026</td>
             <td>Atomic <code>leave_or_remove_member()</code> with manager succession, collision-free 30-day account purge, self-service Change Email with stale OAuth cleanup &amp; manager alerts, stale-membership self-healing, and Warm Sage &amp; Stone technical report overhaul covering 100% of routes, tabs, and modals.</td>
           </tr>
@@ -4267,6 +4299,12 @@
           </tr>
         </thead>
         <tbody>
+          <tr>
+            <td><code>v2.25.8</code></td>
+            <td>2026-12-14</td>
+            <td>Report Responsive &amp; Print CSS Polish</td>
+            <td>Browser-verified mobile &amp; print polish for <code>docs/NexMess_Project_Report.html</code>: eliminated 390px horizontal overflow (<code>overflow-x: auto</code> on tables and <code>overflow-wrap: anywhere</code> on <code>&lt;code&gt;</code>), left-aligned mobile body/route-meta copy to prevent justification gaps, and disabled CSS transitions in <code>@media print</code> for instant white A4 rendering from Dark Preview.</td>
+          </tr>
           <tr>
             <td><code>v2.25.7</code></td>
             <td>2026-12-14</td>
