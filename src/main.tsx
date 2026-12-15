@@ -16,10 +16,12 @@ import './lib/i18n'
 import App from './App.tsx'
 import { initSentry } from './lib/sentry'
 import { initAnalytics } from './lib/analytics'
+import { registerServiceWorker } from './lib/registerSW'
 
 // Initialize observability & crash monitoring
 initSentry()
 initAnalytics()
+void registerServiceWorker()
 
 function FallbackErrorComponent({ resetError }: { error?: unknown; resetError: () => void }) {
   return (

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { hasServiceWorker } from '@/lib/runtime-guards'
 import {
   AlertTriangle,
   Bell,
@@ -43,7 +44,7 @@ export default function PushNotificationSection({
       (window.navigator as { standalone?: boolean }).standalone === true
     setIsStandalone(standalone)
 
-    if (!('Notification' in window) || !('serviceWorker' in navigator)) {
+    if (!('Notification' in window) || !hasServiceWorker()) {
       setPermission('unsupported')
       return
     }

@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { isTopLevelRealOrigin } from './runtime-guards'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -63,11 +64,18 @@ const authStorage = {
   },
 }
 
+const noOpAuthLock = async <R>(
+  _name: string,
+  _acquireTimeout: number,
+  fn: () => Promise<R>
+): Promise<R> => fn()
+
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
     storage: authStorage,
     persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: true,
+    lock: isTopLevelRealOrigin() ? undefined : noOpAuthLock,
   },
 })

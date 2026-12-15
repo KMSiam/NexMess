@@ -1,5 +1,6 @@
 import { supabase } from './supabase'
 import { sanitizeAppError } from './errorHandler'
+import { hasServiceWorker, isTopLevelRealOrigin } from './runtime-guards'
 
 const VAPID_PUBLIC_KEY = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined
 
@@ -12,7 +13,8 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
 
 export function isPushSupported(): boolean {
   return (
-    'serviceWorker' in navigator &&
+    hasServiceWorker() &&
+    isTopLevelRealOrigin() &&
     'PushManager' in window &&
     'Notification' in window &&
     Boolean(VAPID_PUBLIC_KEY)

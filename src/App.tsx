@@ -6,6 +6,7 @@ import { useMessStore } from './stores/messStore'
 import { supabase } from './lib/supabase'
 import { trackPageView, identifyUser, resetUser } from './lib/analytics'
 import { setUserContext, clearUserContext } from './lib/sentry'
+import { hasServiceWorker, isTopLevelRealOrigin } from './lib/runtime-guards'
 
 // Guards
 import { AuthGuard, GuestGuard, OnboardingGuard } from './guards/AuthGuard'
@@ -67,7 +68,7 @@ function AppInitializer({ children }: { children: React.ReactNode }) {
 
   // Handle Service Worker notification click messages in already-open tabs/PWAs
   useEffect(() => {
-    if (!('serviceWorker' in navigator)) return
+    if (!hasServiceWorker() || !isTopLevelRealOrigin()) return
 
     const handleSwMessage = (event: MessageEvent) => {
       const data = event.data as
@@ -110,9 +111,18 @@ function AppInitializer({ children }: { children: React.ReactNode }) {
       navigate(targetUrl)
     }
 
-    navigator.serviceWorker.addEventListener('message', handleSwMessage)
-    return () => {
-      navigator.serviceWorker.removeEventListener('message', handleSwMessage)
+    try {
+      const sw = navigator.serviceWorker
+      sw.addEventListener('message', handleSwMessage)
+      return () => {
+        try {
+          sw.removeEventListener('message', handleSwMessage)
+        } catch {
+          // Ignore cleanup errors in restricted contexts
+        }
+      }
+    } catch {
+      return undefined
     }
   }, [navigate, user?.id])
 

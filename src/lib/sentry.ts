@@ -4,6 +4,44 @@ import { APP_VERSION } from './version'
 const SENTRY_DSN = import.meta.env.VITE_SENTRY_DSN as string | undefined
 
 /**
+ * Narrow error allow-list for known non-actionable extension and embedded-preview
+ * (srcdoc / cloner iframe) failures so real SW/lock failures on nexmess.shop
+ * still surface.
+ */
+export const SENTRY_IGNORE_ERRORS: Array<string | RegExp> = [
+  'ResizeObserver loop limit exceeded',
+  'ResizeObserver loop completed with undelivered notifications',
+  'Non-Error promise rejection captured',
+  'Network request failed',
+  /LockManager.*denied/i,
+  /Service worker is disabled/i,
+  /ServiceWorker registration failed/i,
+  /Failed to register a ServiceWorker: The URL protocol/i,
+]
+
+/**
+ * Drops events originating from embedded preview contexts (`about:srcdoc` or
+ * cloner frames) and scrubs personally identifiable headers/user fields.
+ */
+export function sentryBeforeSend(event: Sentry.ErrorEvent): Sentry.ErrorEvent | null {
+  const url = event.request?.url ?? (typeof event.tags?.url === 'string' ? event.tags.url : '')
+  if (url.startsWith('about:srcdoc') || url.includes('cloner.')) {
+    return null
+  }
+
+  if (event.request?.headers) {
+    delete event.request.headers['Authorization']
+    delete event.request.headers['apikey']
+    delete event.request.headers['cookie']
+  }
+  if (event.user) {
+    delete event.user.email
+    delete event.user.ip_address
+  }
+  return event
+}
+
+/**
  * Initializes Sentry for client-side crash monitoring, performance tracing, and session replay.
  * Operates gracefully as a no-op if VITE_SENTRY_DSN is not configured.
  */
@@ -32,26 +70,8 @@ export function initSentry() {
     // Replay sampling: 10% of sessions, 100% of sessions with an error
     replaysSessionSampleRate: 0.1,
     replaysOnErrorSampleRate: 1.0,
-    // Sanitize any personally identifiable data before transmission
-    beforeSend(event) {
-      if (event.request?.headers) {
-        delete event.request.headers['Authorization']
-        delete event.request.headers['apikey']
-        delete event.request.headers['cookie']
-      }
-      if (event.user) {
-        delete event.user.email
-        delete event.user.ip_address
-      }
-      return event
-    },
-    // Ignore common non-actionable browser extension noise
-    ignoreErrors: [
-      'ResizeObserver loop limit exceeded',
-      'ResizeObserver loop completed with undelivered notifications',
-      'Non-Error promise rejection captured',
-      'Network request failed',
-    ],
+    beforeSend: sentryBeforeSend,
+    ignoreErrors: SENTRY_IGNORE_ERRORS,
   })
 }
 
